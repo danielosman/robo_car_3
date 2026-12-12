@@ -11,7 +11,7 @@ older entries point to the plans of their day, now in [archive/](archive/).
   browser's own context menu (Daniel); a left click only steers or picks a snapshot. The arrow keys pan one map cell
   (10 cm) per press (↑ more +x, → more −y), turn "follow" off, and are ignored while typing.
   The wheel still zooms. The bug it fixes: a right-button pan never ended, and the next
-  left click sent a goto. Not checked by hand on the page yet.
+  left click sent a goto. Checked by hand by Daniel: good.
 - **Review** (a fresh agent, Daniel's guide): a press-drag-release on the map counted as
   a click and would steer; now a click that moved more than 4 px is ignored.
   The arrow keys didn't pan while a checkbox had focus; now only text boxes, selects and

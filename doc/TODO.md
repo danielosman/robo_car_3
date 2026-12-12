@@ -17,9 +17,10 @@ As of 12 Dec 2026:
 
 1. **What is left from the run of 12 Dec (boot 5f73eb67)**
    ([DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md)):
-   a hand check of the page's key panning; a checkerboard for the lens bend (k₁ ≈ −0.18)
+   a checkerboard for the lens bend (k₁ ≈ −0.18)
    before the next run, Daniel; the 6° bend's cause (one correction step at frames
-   4672-4673). Wire 8's checks (refusals say why, a goto at most 3 m from the robot) are
+   4672-4673); the page's start (its map takes ~35 s after a server start; a proposal in
+   the plan). Wire 8's checks (refusals say why, a goto at most 3 m from the robot) are
    still to run on the robot.
 2. **The README's other robot tests not run yet** ("Robot tests after the data-flow
    rework", and the older ones: "Snapshots and the viewer", "Go to a point", "The map
