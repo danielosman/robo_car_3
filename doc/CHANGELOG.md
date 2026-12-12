@@ -5,6 +5,65 @@ dropped, and how things were fixed. Only history: how things are now is in
 [ARCHITECTURE.md](ARCHITECTURE.md), what is left in [TODO.md](TODO.md). Links in
 older entries point to the plans of their day, now in [archive/](archive/).
 
+## 12 Dec 2026: the checkerboard (f stays 188, no lens bend), wire 8's checks, the camera stopped
+
+Boots `b22612ff` and, after a power-up, `196ead87`.
+
+- **Checkerboard:** 5 × 7 squares of 35 mm (4 × 6 inner corners) on a box, its lowest
+  row 6.8 cm up, 53 cm in front of the camera (the ToF: 54-55 cm). Claude drove the
+  robot round it: centre and both edges at 53 and 41 cm, 30° and 45° from each side.
+  16 pictures with all corners found (snapshots 1, 3-7, 9, 11, 16-17, 21-22, 25-26,
+  29-30); the bottom half of the picture not covered (the board sits above the camera).
+  OpenCV fit, 0.28 px rms; spread over 200 resamples of the pictures:
+
+  | | Fit | 90 % |
+  |---|---|---|
+  | f | 174 px | 164-181 |
+  | k₁ | +0.025 | 0.00 to +0.07 |
+  | centre | 79.4, 57.2 | ±4, ±3 |
+
+  - **No lens bend worth having**: k₁ ≈ −0.18 from the turns is ruled out (it would
+    move the corners ~4 px at the edges; the fit leaves 0.3 px).
+  - **f is weakly pinned by it:** held at 188, the fit is almost as good (0.290 px) and
+    k₁ the same (+0.027).
+- **f by distance steps** (snapshots 50-54, 8 cm steps toward the board): f 172 with
+  odometry's distance (32 cm), 176 with the ToF's (33 cm). Wrong, as the tape showed: the
+  robot moved about 35 cm (see below).
+- **f by tape (decides):** the robot set square to the board by Daniel, the tape from the
+  lens: 40 cm (snapshot 2 of `196ead87`, up-down spacing 15.96 px) and 80 cm (snapshot 3,
+  8.10 px): **f 188 ± 4**, the value in `mounting.json`, which stays. Two tapes don't
+  depend on where the lens's centre sits. A third tape, 51.5 cm (snapshot 56 of
+  `b22612ff`): 184 from the lens's front, so the lens's centre about 1 cm behind it.
+  Claude first wrote "f ≈ 174" from the perspective fit and the steps; the tape showed
+  it wrong.
+- **What the tape showed besides:** the ToF reads long, more so close up (+2 cm at 40 cm,
+  +1 at 80, +3 at 51.5 by the earlier tape), so its steps come out short; odometry said
+  32 cm for four 8 cm moves that were about 35 cm. Small turns too moved the picture
+  ~25 % more than odometry's angle. In doc/WATCH_LIST.md.
+- **Wire 8's checks** (README "The outline map and the correction", step 1; along yaw
+  +58°, the board in the way of g400,0): from (15, 38), `steer g185,309` refused by the
+  robot: "the point is 320.5 cm from the robot ...; a goto reaches at most 300 cm".
+  After `r82 d150`, the same goto accepted and driven 88 cm, stopped 15 cm before the
+  sofa (obstacle on the map). Both as expected.
+- **A safety stop:** a 97° rotate in place stopped at 37° with "tilted too far" (PicoB);
+  the floor was clear in the pictures, the cause not found. The next rotates were fine.
+- **The camera stopped** at about 19:20 (frame 31132, Daniel's hand at the robot): every
+  snap after it sent that picture again and said ok, until a power-up. The firmware
+  waits for pixels forever and never notes that none come. Now the PC notes a picture
+  more than 1 s old (`snapshot.ts` `stalePictureAgeS`, `ingest.ts`): checked on the stored
+  snapshots, 0.07 s before, 174-253 s after. No restart by itself (Daniel). Both in
+  doc/WATCH_LIST.md, a new list of problems to note when they happen again.
+- **The page grew wider than the window:** the log keeps lines unwrapped, and the goto
+  refusal (319 characters) widened the whole layout. Now the page's columns may be
+  narrower than their content, and long log lines wrap (`app.html`). Checked by Daniel.
+- **Review** (a fresh agent, Daniel's guide): the firmware side checked (a normal picture
+  is at most a frame or two old; nothing legitimately over 1 s). Fixed: other docs still
+  said the lens bend was measured or open (CAMERA_PARAMS, DATA_FLOW_PLAN, TODO); the rule
+  in one function (`stalePictureAgeS`); the note before the store, so a failed store
+  doesn't hide it; a comment in `snapshot.c` that the PC relies on the newest frame; the
+  narrow-screen layout's column the same as the wide one's. Left: the note isn't tested
+  end to end (sending a whole snapshot in `ingest.test.ts` is much test for one line).
+
 ## 12 Dec 2026: the page's start
 
 - **The problem:** after a server start the page showed nothing for ~35 s: it waited

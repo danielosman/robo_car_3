@@ -116,6 +116,8 @@ void snapshot_init(uint32_t boot, const char *build) {
     build_text = build;
 }
 
+// The camera's newest frame: watch_update() takes one every loop, so it is at most a frame
+// or two old; the PC notes a picture over 1 s old as a stopped camera (ingest.ts).
 static void add_camera(void) {
     camera_frame_t f;
     if (!camera_last_frame(&f)) return;

@@ -1,7 +1,8 @@
 // What the robot sends (link.ts events), stored in the order it came (doc/ARCHITECTURE.md,
 // the PC): hello opens its boot in the store (boot.ts: its own mounting and message
 // count), then each move start and end, tof frame, imu batch, status, correction and snapshot is
-// stamped by the boot and written (store.ts); a snapshot's picture goes to recordings/camera/.
+// stamped by the boot and written (store.ts); a snapshot's picture goes to recordings/camera/,
+// and a picture more than a second old (the camera stopped) is noted in the log.
 // Everything waits for its boot, which the store opens in a moment. main.ts and the
 // fake robot's replay test use it.
 import type { RobotLink, LivePose } from "./link.ts";
@@ -10,7 +11,7 @@ import type { Boot } from "./boot.ts";
 import type { BootFolders } from "./boot_folders.ts";
 import type { Corrected, Hello, ImuBatch, MoveEnd, TofMessage, MoveStart } from "./wire.ts";
 import { loadMounting, type Mounting } from "./mounting.ts";
-import { parseSnapshot, savePicture, type Snapshot } from "./snapshot.ts";
+import { parseSnapshot, savePicture, stalePictureAgeS, type Snapshot } from "./snapshot.ts";
 
 export interface IngestOptions {
   recordingsDirectory: string;
@@ -42,7 +43,10 @@ export function ingest(robot: RobotLink, store: Store, o: IngestOptions): { idle
     let s: Snapshot;
     try { s = parseSnapshot(bytes); } catch (err) { o.note(`a snapshot NOT kept: ${(err as Error).message}`); return; }
     inOrder(`snapshot ${s.sequence}`, async b => {
-      const messageNumber = b.stamp(ms).messageNumber;
+      const messageNumber = b.stamp(ms).messageNumber, stale = stalePictureAgeS(s);
+      if (stale !== null)
+        o.note(`snapshot ${s.sequence}: its picture is ${stale.toFixed(1)} s old (camera frame ${s.camera?.number}): ` +
+               `the camera has stopped sending pictures (doc/WATCH_LIST.md)`);
       let picture: string | null = null;
       try { picture = savePicture(o.recordingsDirectory, o.bootFolders.folderForBoot(s.bootId, ms), s); }
       catch (err) { o.note(`snapshot ${s.sequence}: picture NOT saved: ${(err as Error).message}`); }

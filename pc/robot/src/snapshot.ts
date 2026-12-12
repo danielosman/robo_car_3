@@ -173,6 +173,17 @@ function png(width: number, height: number, pixels: Buffer, channels: 1 | 3): Bu
 export const grayPng = (width: number, height: number, pixels: Buffer) => png(width, height, pixels, 1);
 export const rgbPng = (width: number, height: number, pixels: Buffer) => png(width, height, pixels, 3);
 
+// A snapshot's picture is the camera's newest frame (the firmware takes one every loop):
+// at most a frame or two old. Older than this, the camera has stopped sending (12 Dec:
+// once, until a power-up; doc/WATCH_LIST.md).
+const STALE_PICTURE_S = 1;
+// How old the snapshot's picture was when the snapshot was built (s; both times on PicoA's
+// 32-bit clock, which wraps), if more than STALE_PICTURE_S; null otherwise or without a picture.
+export function stalePictureAgeS(s: Snapshot): number | null {
+  const age = s.camera ? ((s.robotClockUs - s.camera.lastRowUs) >>> 0) / 1e6 : 0;
+  return age > STALE_PICTURE_S ? age : null;
+}
+
 export const snapshotId = (bootId: string, sequence: number) => `${bootId}-${sequence}`;
 // Under recordings/: the camera pictures as camera/<folder>/<sequence>.png, folder: the
 // boot's folder name (boot_folders.ts).

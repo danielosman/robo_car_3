@@ -21,7 +21,7 @@ robo_car_3/
 ├── pico_sdk_import.cmake
 ├── .vscode/             # Run / Flash / Debug ask which firmware (picoA/… or picoB/…)
 ├── run_tests.sh         # host tests, no Pico needed
-├── doc/                 # ARCHITECTURE.md, TODO.md, CHANGELOG.md, GLOSSARY.md; archive/: the old plans
+├── doc/                 # ARCHITECTURE.md, TODO.md, CHANGELOG.md, GLOSSARY.md, WATCH_LIST.md (problems to note if seen again); archive/: the old plans
 ├── common/              # shared by both Picos: the inter-Pico link, the mounting (mounting.json), time/angle/statistics helpers (+ host tests)
 ├── tools/               # lint.sh; stack_depth.py
 ├── picoA/               # A1 — sensors: camera, ToF, color (MLX90640 planned)

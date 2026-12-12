@@ -601,7 +601,8 @@ Node 24, TypeScript run directly; `npm start` serves http://127.0.0.1:8081/.
   its move's end) is filed right; each imu record gets its time since power-up.
 - **`ingest.ts`**: link.ts' events stamped by the boot and written to the store, in
   the order they came; hello opens the boot (the store keeps where it left it, so a
-  restarted server goes on; the same boot's hello on a new connection keeps it as it is); a snapshot's picture goes to `recordings/camera/`.
+  restarted server goes on; the same boot's hello on a new connection keeps it as it is); a snapshot's picture goes to `recordings/camera/`;
+  a picture more than 1 s older than its snapshot (the camera stopped: doc/WATCH_LIST.md) is noted in the log.
 - **`store.ts`**: DuckDB, the one store, **a file of its own**:
   `recordings/robot2.duckdb` (`ROBOT_DB`, `RECORDINGS` in `.env`); the old
   `robot.duckdb` is never opened (`git checkout data-v1` looks at it). Written as each

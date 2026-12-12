@@ -11,7 +11,7 @@ import zlib from "node:zlib";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { COLUMN, SnapshotAssembler, grayPng, parseSnapshot, tileColumns } from "./snapshot.ts";
+import { COLUMN, SnapshotAssembler, grayPng, parseSnapshot, stalePictureAgeS, tileColumns, type Snapshot } from "./snapshot.ts";
 import { listBoots, listSnapshots, snapshotDetail, snapshotForPage } from "./snapshots_api.ts";
 import { CellMaps } from "./maps/cell_map.ts";
 import { loadMounting } from "./mounting.ts";
@@ -67,6 +67,16 @@ test("the firmware's snapshots, put together from pieces of any size, read as wr
   old[4] = 1;
   old.writeUInt32LE(zlib.crc32(old.subarray(0, old.length - 4)) >>> 0, old.length - 4);
   assert.throws(() => parseSnapshot(old), /snapshot version 1, this server reads 3/);
+});
+
+test("a stale picture: over 1 s from its last row to the snapshot, across the clock's wrap", () => {
+  const at = (robotClockUs: number, lastRowUs: number | null) =>
+    stalePictureAgeS({ robotClockUs, camera: lastRowUs === null ? null : { lastRowUs } } as unknown as Snapshot);
+  assert.equal(at(5_070_000, 5_000_000), null);                   // a normal picture: 0.07 s
+  assert.equal(at(6_000_000, 5_000_000), null);                   // 1 s: not yet
+  assert.equal(at(179_000_000, 5_000_000), 174);                  // the stopped camera of 12 Dec
+  assert.equal(at(1_000_000, 2 ** 32 - 2_000_000), 3);            // the clock wrapped in between
+  assert.equal(at(5_000_000, null), null);                        // no picture
 });
 
 test("a tile's 4-bit columns", () => {

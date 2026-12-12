@@ -38,13 +38,13 @@ its build (`watch_camera.c`, movement bearings in the log). How they were measur
 
 | | Value | How we know |
 |---|---|---|
-| Focal length | **f = 188 px** (picture pixels) = 752 sensor pixels = **2.71 mm** | the table's width at a ToF distance, 17 Oct; checked 12 Dec on 25 turns of known angle (189-190 with no lens bend) |
+| Focal length | **f = 188 px** (picture pixels) = 752 sensor pixels = **2.71 mm** | the table's width at a ToF distance, 17 Oct; 12 Dec: a checkerboard taped at 40 and 80 cm, 188 ± 4 |
 | Field of view | **46° across, 35° up-down, 56° diagonal** | from f 188, no distortion |
 | Height of the lens | **10.8 cm** above the floor (8.8 cm before the PCB was lifted 2 cm, Nov) | 8.8 cm measured by Daniel, 17 Oct, + 2 cm |
 | Position | **2.5 cm ahead** of the robot's centre, **0.5 cm right** | measured by Daniel, 17 Oct |
 | Tilt | **−2.0°** (down), on top of the robot's pitch from the IMU | 12 Dec (boot 5f73eb67): Daniel's box in 4 pictures −2.0° to −2.2°, the wall's foot about −1.7°, the kitchen's foot about −1.6° (rough) |
-| Picture centre | (80, 60) | assumed |
-| Distortion | none in the code; **measured k₁ ≈ −0.18 ± 0.04** (barrel), with f ≈ 194 at the centre | 12 Dec, from the turns; not used yet (the plan) |
+| Picture centre | (80, 60) | assumed; the checkerboard: 79.4 ± 4, 57.2 ± 3 (its bottom half not covered) |
+| Distortion | **none** (k₁ +0.025, 90 %: 0 to +0.07) | 12 Dec, a checkerboard, 16 pictures over the top half and both edges |
 | Yaw (aim left-right), roll | 0 | assumed |
 
 ## Arducam's specs (the sensor)
@@ -95,33 +95,19 @@ agrees with ours.
 
 ## Why our f doesn't match the 64°
 
-**In short:** both are likely right. The lens squeezes the edges (barrel distortion),
-so near the middle it acts like f ≈ 188 px (56° diagonal), while the whole frame
-reaches 64° at the corners, as if f were 160. The turns of 12 Dec confirm it: k₁ ≈
-−0.18 (barrel), f ≈ 194 at the centre. For us it means ~2° of bearing error near the
-left and right edges until the code allows for it.
+**In short:** not explained. The checkerboard (12 Dec) found no lens bend (k₁ +0.025)
+and f 188 by tape, so distortion doesn't account for the gap. The turns of 12 Dec had
+suggested a bend (k₁ ≈ −0.18); the checkerboard rules it out, and the turns' result is
+unexplained too (doc/WATCH_LIST.md: small turns moved the picture more than odometry's
+angle). The 64° most likely belongs to another lens, or is the lens's full circle.
 
 - **Not the sensor's size.** The full array is 2.5% wider than the window we read
   (656 vs 640). The gap is 17% (188 vs 160).
-- **Most likely the lens's distortion.** A data sheet's diagonal angle is the real
-  angle to the corner. A wide lens squeezes the edges (barrel distortion), so the
-  corner sees further out than a lens without distortion and the same f would. Our
-  f is measured near the middle. To reach 64° at the corners, they would have to be
-  squeezed by about 15%.
-- That would make the **2.59 mm right** (within 5% of ours) and the 64° the real
-  angle including distortion. Not checked yet.
-- Other possibilities: the 64° belongs to another lens, or our f is a few % high (a
-  table seen at a slight angle reads wider).
-- **What it would change:** near the left and right edges, bearings would be off by
-  ~2°. In the middle, nothing.
-- **How to check:** a straight vertical edge (a door frame) near the picture's side
-  bends outward with barrel distortion. Or the same object, at the same ToF
-  distance, measured in the middle and at the edge. Or a checkerboard calibration
-  (OpenCV): it gives f and the distortion; with barrel distortion its k₁ is negative.
-- **Our 188 isn't only the middle:** the table's legs reach column 147, 67 px from
-  the centre (the edge is 80). With barrel distortion the true f at the centre is a
-  few % higher. The pouf's height (near the middle, up-down) gave 182, so the two
-  measurements only agree to a few %.
+- **Not the lens's distortion:** to reach 64° the corners would have to be squeezed by
+  about 15%; the checkerboard's corners near the edges are within 0.3 px of a lens
+  without distortion.
+- **Our 188 holds over the picture:** the tape test (40 and 80 cm, the board in the
+  middle) and the checkerboard's edges agree with it.
 
 Sources: [Arducam HM0360 module](https://www.arducam.com/hm0360-vga-monochrome-dvp-camera-module-for-arduino-giga-r1-wifi-board.html),
 [HM0360 data sheet](https://www.welectron.com/mediafiles/productimg/arducam/Datasheet/HM0360-image-sensor-datasheet.pdf).
