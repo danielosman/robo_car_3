@@ -36,7 +36,7 @@ export interface Read {
   help: string;   // a few simple sentences
   // req: the request as it came, for a command whose argument isn't words (detect_save's
   // JSON) or whose flags carry a value (--by=<name>: query.by)
-  run(ctx: ApiContext, args: string[], flags: Set<string>, req?: { body: string; query: Record<string, string> }): Promise<object | TextAnswer>;
+  run(ctx: ApiContext, args: string[], flags: Set<string>, req?: { body: string; query: Record<string, string | undefined> }): Promise<object | TextAnswer>;
 }
 
 // An answer that is text, not JSON (robot frames and imu without --json).
