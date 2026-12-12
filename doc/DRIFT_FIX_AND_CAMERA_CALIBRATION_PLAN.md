@@ -1,8 +1,8 @@
 # Drift fix and camera calibration — plan (12 Dec 2026)
 
 The run (boot `5f73eb67`) is scored, the page pans by keys, the camera's tilt is fitted
-(−2.0°). What is left: the lens bend (a checkerboard), the 6° bend's cause, and the page's
-start (slow map, unclear what to do). History: CHANGELOG, 12 Dec.
+(−2.0°). What is left: the lens bend (a checkerboard), the 6° bend's cause, and first the
+page's start (its map comes ~35 s late). History: CHANGELOG, 12 Dec.
 
 ## In short
 
@@ -27,22 +27,22 @@ start (slow map, unclear what to do). History: CHANGELOG, 12 Dec.
 
 ## Left
 
-1. **The lens bend: a checkerboard before the next run (Daniel, 12 Dec).** Then, if it
+1. **First: the page's start** (Daniel, 12 Dec: agreed; below, "The page's start").
+   Build its steps 1-3 and the simplifications, in one step; test on a test
+   server (README) that the picture and ToF grid come at once and the map when ready.
+2. **The lens bend: a checkerboard before the next run (Daniel, 12 Dec).** Then, if it
    confirms k₁ ≈ −0.18 (f ≈ 194 at the centre), the bend goes in `place.ts` and
    `mounting.json` (a new field the firmware's build also reads). The checkerboard: 15-20 pictures (`robot snap`) of a flat A4 board, about 7 × 5
      squares of 3-4 cm, held 30-60 cm away, in the middle, corners and edges of the view.
      It gives f, k₁ and the picture's centre together. Not the tilt: that needs the
      robot on the floor and is fitted already.
-2. **The 6° bend's cause.** Replay boot `5f73eb67` up to snapshot 39 and look at what
+3. **The 6° bend's cause.** Replay boot `5f73eb67` up to snapshot 39 and look at what
    the correction matched at frames 4672-4673 (the rotate after snapshot 38): which
    walls, how sure. A fix only if the cause is found and the error is big and sure.
-3. **The page's start** (below, "The page's start: a proposal"). Daniel agrees on the
-   proposal first; then the server builds the newest map at its start, and the page shows
-   what it has at once.
 4. **Furniture as shapes: the camera's objects** (decided, Daniel; long term). See
    below. The outline map gets no rule for thin legs.
 
-## The page's start: a proposal (12 Dec)
+## The page's start (12 Dec)
 
 **What Daniel sees:** the page opens on the last run, says "Waiting for robot…", and shows
 no snapshot and no map for about half a minute; then everything comes at once.
@@ -64,27 +64,24 @@ no snapshot and no map for about half a minute; then everything comes at once.
 - The page waits for all four reads together (`select`, `Promise.all`), so the slowest one
   holds back the picture, the ToF grid and the snapshot's numbers too.
 
-**Proposal, small steps, the startup code kept as it is otherwise:**
+**Agreed (Daniel, 12 Dec), the startup code kept as it is otherwise:**
 
 1. **The server builds the newest boot's map when it starts**, in the background (one
    `outlines.at(newest boot, its last snapshot)` in `main.ts`). By the time the page is
    opened it is usually ready. No new state: the outline maps already keep it.
 2. **The page draws what has come**, not all or nothing: the snapshot, picture, ToF grid
-   and objects at once; the map when the outline and cell map come. The map's corner says
-   "building the map (first time after a server start)" meanwhile. The cell map and the
-   outline still come together (the cells are placed by the outline's correction).
-3. **Say what the page shows.** The robot starts a new run itself: each power-up is a new
-   boot, and the page already moves to it on its first snapshot. So no "connect" button is
-   needed. The status pill says it plainly: "Robot not connected: showing the last run
-   (<its folder>). Power the robot to start a new run." Once connected: "Robot <ip>: new run".
-   - The alternative, a "New run" button that blanks the map until the robot comes, adds a
-     state the page must keep and gains little: the first snapshot comes within seconds
-     of power-up. Not proposed.
+   and objects at once; the map when the outline and cell map come. The map's corner (the
+   HUD) says "building the map" meanwhile. The cell map and the outline still come
+   together (the cells are placed by the outline's correction).
+3. **No new text and no "New run" button.** With no robot the page shows the last run (the
+   run list says which), and a new power-up is a new run the page moves to by itself. At
+   most the status pill's "Waiting for robot…" (top of the page, not the log) becomes
+   "Robot not connected": one string, nothing more.
 4. **Later, if still slow:** profile the mapper (5 ms a frame is a lot for 64 zones), and
    don't keep an outline for every snapshot, only those the page asks for.
 
-**Simplifications seen in the startup code** (`pc/robot/public/app.js`; none changes what
-the page does):
+**Simplifications in the startup code, in the same step** (`pc/robot/public/app.js`; none
+changes what the page does):
 - The snapshot list is parsed the same way twice (`loadSnapshots` and the `snapshot`
   message): one function.
 - `?snapshot=<n>` is handled with a flag on the function (`loadSnapshots.opened`): read the
