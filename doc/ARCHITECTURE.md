@@ -587,7 +587,10 @@ Node 24, TypeScript run directly; `npm start` serves http://127.0.0.1:8081/.
   `wire.ts` is the twin of the robot's `wire` (the bytes), `tof_format.ts` of
   `tof_format` (unpacks a compact frame, and packs it again to the same bytes for
   the fake robot). `main.ts` passes the log, the robot's status, poses and new
-  snapshots to the pages (WebSocket, one way). Settings in `.env` (`.env.example`).
+  snapshots to the pages (WebSocket, one way), and after a start builds the newest
+  boot's outline map up to its last snapshot in the background (a replay of the boot:
+  ~35 s for a long run; a log line says when), so the page usually finds it ready.
+  Settings in `.env` (`.env.example`).
 - **`boot.ts`**: one power-up of the robot: its id (from hello), **its own copy of
   the mounting** (`common/mounting.json` when the boot was first seen, kept with it,
   so a later calibration doesn't move what it saw), its messages numbered in the
@@ -678,7 +681,11 @@ Node 24, TypeScript run directly; `npm start` serves http://127.0.0.1:8081/.
   colour reading as a swatch, the pose; the log; steering through the API: Idle /
   Manual, Stop (and space), drive, rotate and watch with a box for the number,
   snapshot, clear map, status. On the live view a click on the map
-  sends the robot there (`g<x>,<y>`; a refusal's why is in the log).
+  sends the robot there (`g<x>,<y>`; a refusal's why is in the log; not while the map
+  is on its way). A snapshot is drawn as its parts come: the picture, the ToF grid, its
+  numbers and objects at once; the outline and the cell map together when ready (the
+  map's corner says "building the map…" meanwhile). The status pill: "Robot not
+  connected", the robot's address, or "Server not reachable".
 - **`snapshot.ts`, `snapshots_api.ts`**: a snapshot read (version 3; the ToF section a
   compact frame; no map), stored with its bytes, each camera picture as
   `recordings/camera/<folder>/<sequence>.png` (map pictures from `robot map --png` in

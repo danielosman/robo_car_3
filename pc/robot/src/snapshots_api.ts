@@ -40,11 +40,12 @@ export interface MapView {
 
 const bytes = (v: unknown): Buffer => Buffer.from((v as { bytes: Uint8Array }).bytes);
 
-// The boots with snapshots, newest first; folder: the boot's folder name (YYYYMMDDHHMM,
+// The boots with snapshots, newest first (the page shows the first; main.ts builds its
+// outline map at start); last_sequence: its last snapshot; folder: the boot's folder name (YYYYMMDDHHMM,
 // boot_folders.ts), what the page shows; the boot id if it has none.
 export async function listBoots(store: Store, bootFolders: BootFolders) {
   const boots = await store.query(`SELECT boot_id, count(*) AS snapshots, strftime(min(arrived_at), '%Y-%m-%d %H:%M:%S') AS first,
-    strftime(max(arrived_at), '%Y-%m-%d %H:%M:%S') AS last FROM snapshots GROUP BY boot_id ORDER BY max(arrived_at) DESC`);
+    strftime(max(arrived_at), '%Y-%m-%d %H:%M:%S') AS last, max(sequence) AS last_sequence FROM snapshots GROUP BY boot_id ORDER BY max(arrived_at) DESC`);
   return boots.map((b): Record<string, unknown> => ({ ...b, folder: bootFolders.knownFolder(String(b.boot_id)) ?? String(b.boot_id) }));
 }
 

@@ -37,6 +37,9 @@ const LABEL_COLORS = { chair: "#ff9f43", table: "#feca57", sofa: "#54a0ff", door
 let ws = null, robotStatus = { state: "waiting" }, livePose = null, poseFresh = 0, goal = null;
 let boots = [], boot = null, snapshots = [], index = -1, detail = null, mapView = null, objects = null, outline = null;
 let image = null;
+let building = false;  // the snapshot shown has come, its outline and cell map not yet
+// ?snapshot=<n>: open that snapshot of the newest boot, once (e.g. after robot detect n).
+let askedSnapshot = Number(new URL(location.href).searchParams.get("snapshot")) || null;
 const view = { cx: 0, cy: 0, scale: 80 }; // the map's centre (m) and pixels per metre
 let follow = true;
 
@@ -254,9 +257,16 @@ function drawObjects() {
 
 // No mouse panning, so a click is only ever a click: it steers or picks a snapshot. The arrow
 // keys pan (below), the wheel zooms. The right button is the browser's own (its context menu).
+// The map's corner: where the pointer is, and while the snapshot's map is on its way, that.
+let pointer = null;
+function showHud() {
+  const at = pointer ? `x ${(pointer[0] * 100).toFixed(0)} cm, y ${(pointer[1] * 100).toFixed(0)} cm` + (canSteer() ? "  ·  click: go there" : "") + "  ·  arrows: pan" : "";
+  $("maphud").textContent = [building ? "building the map…" : "", at].filter(Boolean).join("  ·  ");
+}
 canvas.addEventListener("pointermove", e => {
-  const r = canvas.getBoundingClientRect(), [wx, wy] = toWorld(e.clientX - r.left, e.clientY - r.top);
-  $("maphud").textContent = `x ${(wx * 100).toFixed(0)} cm, y ${(wy * 100).toFixed(0)} cm` + (canSteer() ? "  ·  click: go there" : "") + "  ·  arrows: pan";
+  const r = canvas.getBoundingClientRect();
+  pointer = toWorld(e.clientX - r.left, e.clientY - r.top);
+  showHud();
 });
 // A press, a move and a release is a click too: it mustn't steer.
 let pressedAt = null;
@@ -310,7 +320,7 @@ function clicked(x, y) {
   if (canSteer()) {
     // The place clicked, on the map (the server turns it into the robot's frame). Without the
     // outline map (still loading) the map is drawn by odometry: the place would be off.
-    if (!outline && snapshots.length) { toast("The outline map isn't loaded yet: no goal by click"); return; }
+    if (building || (!outline && snapshots.length)) { toast("The outline map isn't loaded yet: no goal by click"); return; }
     const cx = Math.round(x * 100), cy = Math.round(y * 100);
     // More than 3 m from the robot: refused, the answer's why (in the log) says how far.
     goal = { x, y, command: `steer g${cx},${cy}` };
@@ -462,35 +472,50 @@ async function loadBoots(prefer) {
 }
 $("boot").onchange = () => loadSnapshots($("boot").value);
 
-async function loadSnapshots(b) {
-  if (b !== boot) { loadMounting(b); outline = null; ++loading; }  // another boot's correction (or one on its way) is not this one's
-  boot = b;
+// The boot's snapshots for the timeline (/api/snapshots), with numbers as numbers.
+async function readSnapshots(b) {
   snapshots = (await getJson(`/api/snapshots?boot=${b}`)).map(s => ({ ...s, x: s.x === null ? null : Number(s.x), y: Number(s.y), sequence: Number(s.sequence) }));
   $("timeline").max = Math.max(0, snapshots.length - 1);
-  // ?snapshot=<n> opens that snapshot of the newest boot (once), e.g. after robot detect n.
-  const asked = Number(new URL(location.href).searchParams.get("snapshot")), at = snapshots.findIndex(s => s.sequence === asked);
-  if (at >= 0 && b === boots[0]?.boot_id && !loadSnapshots.opened) { loadSnapshots.opened = true; follow = true; await select(at); return; }
-  await select(snapshots.length - 1);
 }
 
+async function loadSnapshots(b) {
+  if (b !== boot) { loadMounting(b); outline = null; mapView = null; }  // another boot's correction is not this one's
+  boot = b;
+  await readSnapshots(b);
+  const at = askedSnapshot !== null && b === boots[0]?.boot_id ? snapshots.findIndex(s => s.sequence === askedSnapshot) : -1;
+  askedSnapshot = null;
+  if (at >= 0) follow = true;
+  await select(at >= 0 ? at : snapshots.length - 1);
+}
+
+// The snapshot shown: what it saw at once, then its map (the outline and the cell map
+// together: the cells are placed by the outline's correction). The first read of a boot's
+// outline after a server start replays the boot (~35 s for a long run); until it comes the
+// map shows the last one, and the new snapshot's ToF dots and robot are placed by its
+// correction. An answer for a snapshot (or boot) no longer shown is dropped.
 let loading = 0;
 async function select(i) {
   if (!snapshots.length) return;
   index = Math.max(0, Math.min(snapshots.length - 1, i));
   $("timeline").value = index;
-  const s = snapshots[index], mine = ++loading;
-  // The cell map and the outline map come together: the cells are placed by the same
-  // correction (the first read after a server start builds it: a few seconds).
-  const [d, m, o, l] = await Promise.all([getJson(`/api/snapshots/${boot}/${s.sequence}`), getJson(`/api/snapshots/${boot}/${s.sequence}/map`),
-                                          getJson(`/api/snapshots/${boot}/${s.sequence}/objects`),
-                                          getJson(`/api/snapshots/${boot}/${s.sequence}/outline`).catch(err => { toast(`no outline map: ${err.message}`); return null; })]);
-  if (mine !== loading) return;
+  const s = snapshots[index], mine = ++loading, b = boot, at = `/api/snapshots/${b}/${s.sequence}`;
+  const current = () => mine === loading && b === boot;
+  const map = Promise.all([getJson(`${at}/map`), getJson(`${at}/outline`).catch(err => { toast(`no outline map: ${err.message}`); return null; })])
+    .finally(() => { if (current()) { building = false; showHud(); } });
+  building = true;
+  showHud();
+  const [d, o] = await Promise.all([getJson(at), getJson(`${at}/objects`)]);
+  if (!current()) return;
   detail = d;
-  mapView = m;
   objects = o;
-  outline = l;  // none (an error): everything by odometry
   if (follow) centre();
   showSnapshot();
+  draw();
+  const [m, l] = await map;
+  if (!current()) return;
+  mapView = m;
+  outline = l;  // none (an error): everything by odometry
+  if (follow) centre();
   draw();
 }
 $("timeline").oninput = () => select(Number($("timeline").value));
@@ -563,8 +588,9 @@ function append(text, kind, command) {
 function showStatus() {
   const el = $("status"), s = robotStatus;
   const quiet = s.state === "connected" && s.quietSince; // the connection open, nothing arriving
-  el.className = `pill ${quiet ? "quiet" : s.state}`;
-  el.textContent = s.state === "waiting" ? "Waiting for robot…"
+  el.className = `pill ${quiet ? "quiet" : s.state === "noServer" ? "lost" : s.state}`;
+  el.textContent = s.state === "waiting" ? "Robot not connected"
+    : s.state === "noServer" ? "Server not reachable (is npm start running in pc/robot?)"
     : quiet ? `Robot ${s.ip}: nothing from it for ${Math.round((Date.now() - s.quietSince) / 1000)} s`
     : s.state === "connected" ? `Robot ${s.ip}${s.rssi !== null ? `, ${s.rssi} dBm` : ""}` : `Robot lost at ${new Date(s.at).toLocaleTimeString()}`;
   for (const b of buttons) b.disabled = s.state !== "connected";
@@ -606,14 +632,12 @@ function connect() {
       if (!boots.some(b => b.boot_id === message.boot)) { follow = true; loadBoots(message.boot); }
       else if (message.boot !== boot) return;
       else if (showingLive()) loadSnapshots(boot);
-      else getJson(`/api/snapshots?boot=${boot}`).then(list => { snapshots = list.map(s => ({ ...s, x: s.x === null ? null : Number(s.x), y: Number(s.y), sequence: Number(s.sequence) })); $("timeline").max = snapshots.length - 1; draw(); });
+      else readSnapshots(boot).then(draw);
     }
   };
   ws.onclose = () => {
-    robotStatus = { state: "lost", at: Date.now() };
-    $("status").className = "pill lost";
-    $("status").textContent = "Server not reachable (is npm start running in pc/robot?)";
-    for (const b of buttons) b.disabled = true;
+    robotStatus = { state: "noServer" };
+    showStatus();
     setTimeout(connect, 2000);
   };
 }

@@ -5,6 +5,31 @@ dropped, and how things were fixed. Only history: how things are now is in
 [ARCHITECTURE.md](ARCHITECTURE.md), what is left in [TODO.md](TODO.md). Links in
 older entries point to the plans of their day, now in [archive/](archive/).
 
+## 12 Dec 2026: the page's start
+
+- **The problem:** after a server start the page showed nothing for ~35 s: it waited
+  for all four reads of a snapshot together, and the first outline map replays the
+  whole boot (6 797 frames of boot `5f73eb67`, ~5 ms a frame in the mapper).
+- **Built (agreed, Daniel):** the server builds the newest boot's outline map in the
+  background when it starts (`main.ts`, a log line when done). The page draws the
+  snapshot, picture, ToF grid and objects at once; the outline and cell map when they
+  come, with "building the map…" in the map's corner; no goto by click meanwhile. The
+  pill says "Robot not connected" instead of "Waiting for robot…".
+- **Simplified in `app.js`:** the snapshot list parsed in one place (`readSnapshots`);
+  `?snapshot=` read once at the start; the `loading` counter bumped only in `select`
+  (an answer for another snapshot or boot is dropped there); a closed socket is a status
+  `showStatus()` shows ("Server not reachable").
+- **Checked on a test server** (a copy of the store, agent-browser): opened 2 s after
+  start, snapshot #195's picture and ToF grid were up with "building the map…"; the
+  map came at 36 s (log line). A reload then: everything at once. `?snapshot=39`,
+  stepping back, and the server stopped (the pill, buttons off): as before.
+- **Review** (a fresh agent, Daniel's guide): "building the map…" stuck if a
+  snapshot's read failed; now cleared when the map read ends, whatever happened. After
+  a boot change, an old boot's outline could land before the new boot's read started;
+  now `select` drops answers for another boot too. The newest boot is now chosen by
+  `listBoots` alone (the page's order), not a copy of its query in `main.ts`. Kept: the
+  old map stays up under a new snapshot until its own comes (said in the comment).
+
 ## 12 Dec 2026: the page pans by keys; the run scored; the camera's tilt fitted
 
 - **The page:** no mouse panning. No button starts a drag; the right button gives the

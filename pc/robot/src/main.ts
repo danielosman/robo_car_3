@@ -23,7 +23,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { getRequestListener } from "@hono/node-server";
 import { ROBOT_PORT, RobotLink, broadcastAddresses, type LivePose } from "./link.ts";
 import { DB_PATH, RECORDINGS_DIRECTORY, Store } from "./store.ts";
-import { handleSnapshotApi } from "./snapshots_api.ts";
+import { handleSnapshotApi, listBoots } from "./snapshots_api.ts";
 import { CellMaps } from "./maps/cell_map.ts";
 import { OutlineMaps } from "./maps/outline/index.ts";
 import { ingest } from "./ingest.ts";
@@ -93,6 +93,7 @@ async function main(): Promise<void> {
   if (!wireCheck()) note("wire: the message table is wrong (two types share a number, or a ToF format is too big; wire.ts, tof_format.ts): the robot's messages can't be read");
   note(`server started; announcing on ${(announceTo.length ? announceTo : broadcastAddresses()).join(", ") || "no network"}; ` +
        `log ${path.relative(root, logPath)}; database ${path.relative(root, DB_PATH)}`);
+  void buildNewestOutline(store, bootFolders, outlines, note);
 
   const files: Record<string, [string, string]> = {
     "/": ["app.html", "text/html"],
@@ -121,6 +122,19 @@ async function main(): Promise<void> {
     ws.on("error", () => clients.delete(ws));
   });
   server.listen(HTTP_PORT, "127.0.0.1", () => console.log(`Open http://127.0.0.1:${HTTP_PORT}/`));
+}
+
+// The newest boot's outline map up to its last snapshot, built in the background after a
+// start (it replays every frame of the boot: ~35 s for a long run), so the page, which
+// opens on that snapshot, usually finds it ready. The outline maps keep it.
+async function buildNewestOutline(store: Store, bootFolders: BootFolders, outlines: OutlineMaps, note: (text: string) => void): Promise<void> {
+  try {
+    const [newest] = await listBoots(store, bootFolders);
+    if (!newest) return;
+    const started = Date.now();
+    await outlines.at(String(newest.boot_id), Number(newest.last_sequence));
+    note(`outline map of the newest run (boot ${newest.boot_id}, snapshot ${newest.last_sequence}) built in ${((Date.now() - started) / 1000).toFixed(0)} s`);
+  } catch (err) { note(`outline map of the newest run NOT built: ${(err as Error).message}`); }
 }
 
 main().catch(err => { console.error(err); process.exit(1); });

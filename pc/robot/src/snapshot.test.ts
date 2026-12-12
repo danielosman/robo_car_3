@@ -110,6 +110,7 @@ test("stored in DuckDB, served as the page asks", { skip: !have && "run ./run_te
     assert.equal(boots.length, 1);
     assert.equal(boots[0].folder, folder);
     assert.equal(Number(boots[0].snapshots), 3);
+    assert.equal(Number(boots[0].last_sequence), 3);
     const list = await listSnapshots(store, boot);
     assert.deepEqual(list.map(r => Number(r.sequence)), [1, 2, 3]);
     assert.equal(list[1].action, "drive");
