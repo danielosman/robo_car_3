@@ -22,6 +22,7 @@
 #include "../tof_format.c"
 #include "../wire.c"
 #include "../move.c"
+#include "../../../common/setting.c"
 
 // --- body.h: the robot as PicoB reports it ---
 static odometry_report_t odometry;
@@ -192,10 +193,21 @@ static void test_phases(void) {
     printf("ok: post_ms replaces the settle: ends %d ms after the action when still\n", move_post_ms());
 }
 
+// "set pre_ms <v>" and "set post_ms <v>", as commands.c does: true if taken.
+static bool set_still(int pre, int post) {
+    setting_list_t list;
+    list.settings = move_settings(&list.n);
+    char args[32], out[SETTING_TEXT_MAX];
+    snprintf(args, sizeof args, "pre_ms %d", pre);
+    bool ok = setting_set(&list, 1, args, out, sizeof out);
+    snprintf(args, sizeof args, "post_ms %d", post);
+    return setting_set(&list, 1, args, out, sizeof out) && ok;
+}
+
 static void test_still_settings(void) {
     reset();
-    assert(!move_set_still(-1, 0) && !move_set_still(0, MOVE_STILL_MAX_MS + 1) && move_pre_ms() == 200);
-    assert(move_set_still(0, 0) && move_pre_ms() == 0 && move_post_ms() == 0);
+    assert(!set_still(-1, 200) && !set_still(200, MOVE_STILL_MAX_MS + 1) && move_pre_ms() == 200 && move_post_ms() == 200);
+    assert(set_still(0, 0) && move_pre_ms() == 0 && move_post_ms() == 0);
     odometry.stationary = odometry.motors_on = true;
     move_start(MOVE_ROTATE, -0.5f, 19, &fake_actor);
     assert(start_message(0).pre_ms == 0 && start_message(0).post_ms == 0);
@@ -204,7 +216,7 @@ static void test_still_settings(void) {
     result = MOVE_ACT_OBSTACLE;
     loop_ms(2); // post 0: ends on the next loop
     assert(!*move_running() && ended_how == MOVE_END_OBSTACLE && end_message(1).end == WIRE_END_OBSTACLE);
-    assert(move_set_still(500, 1000));
+    assert(set_still(500, 1000));
     reset();
     move_start(MOVE_DRIVE, 1, 20, &fake_actor);
     loop_ms(500); // the first loop finds it still; pre counts from there
@@ -217,7 +229,7 @@ static void test_still_settings(void) {
     assert(*move_running());
     loop_ms(1);
     assert(!*move_running());
-    assert(move_set_still(MOVE_PRE_MS_DEFAULT, MOVE_POST_MS_DEFAULT));
+    assert(set_still(MOVE_PRE_MS_DEFAULT, MOVE_POST_MS_DEFAULT));
     printf("ok: the still times are settings (0 acts at once; 500 / 1000 ms; out of range refused)\n");
 }
 

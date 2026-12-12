@@ -5,6 +5,61 @@ dropped, and how things were fixed. Only history: how things are now is in
 [ARCHITECTURE.md](ARCHITECTURE.md), what is left in [TODO.md](TODO.md). Links in
 older entries point to the plans of their day, now in [archive/](archive/).
 
+## 12 Dec 2026: link version 8 flashed and checked on the robot
+
+- Both Picos flashed (boot `00eee1c8`). `robot status`, `robot get` (pre_ms 200,
+  post_ms 200), `robot report`, `robot picob report`, `robot picob get`,
+  `robot picob set tilt_time_s 0.5` and back to 0.3: each answered ok with its lines.
+  `steer r30` ended ok.
+- After that `r30`, PicoB's tilt watch: 4819 samples, 220 outside the gravity band,
+  none clipped, length 0.54-2.72 g, largest pitch 5.5°, roll 12.4°. So even a small
+  turn shakes well past 1 g; the 0.3 s rule kept it from stopping.
+
+## 12 Dec 2026: the tilt fix on the robot; the communication redesigned (not flashed)
+
+- **The tilt fix tested** (boot `db0fb7f6`, PicoB flashed): `r180`, `r-180` twice each.
+  Both `r180` stopped with "tilted too far" (at 62° and 54°); both `r-180` ended ok. The
+  shaking was mild (acceleration length 0.91-1.31 g, roll rate under 16 °/s), and the
+  tilt rebuilt from the stored records stays under 2° (both filters). So what trips it
+  is only in the raw samples, which the records average.
+- **Asked (Daniel):** no debug streams on either Pico; no reflash to try something;
+  the protocols designed as if this were the need from day one.
+  [COMMUNICATION_PLAN.md](COMMUNICATION_PLAN.md), reviewed by a fresh agent. Its
+  changes taken: CONTROL says motors off once PicoA has seen a safety stop (else a
+  PicoB restarting after a stop switched them on again); sent at once when the motors
+  switch; DONE counts the answer's lines; the send buffer 512 B → 2 KB; the printout
+  collected only while its command runs (before: from when it was queued, so a
+  `report` behind a move took in the move's lines); raw IMU left out until needed.
+  Not taken: settings on PicoB only (Daniel: `robot set pre_ms 300`, the same way on
+  both Picos).
+- **Built:**
+  - Link version 8: CONTROL (MOTORS and DRIVE in one, repeated), COMMAND, DONE; STATUS
+    gone (its numbers in `robot picob report`).
+  - PicoB: `console` (`report`, `get`, `set`); settings in odometry and drive; the
+    tilt watch, sent with every tilt stop.
+  - PicoA: `picob <text>` passed on (one at a time, 1 s for DONE); `get`, `set`
+    (`pre_ms`, `post_ms`); `config` gone.
+  - `common/setting.c`: the settings' get and set for both Picos.
+  - PC: `robot picob`, `robot get`, `robot set`; `robot config` only the server's
+    (auto_snap, correct); the still times no longer kept by the server.
+- A code review (fresh agent): `tilt_time_s 0` stopped the motors at once, level or not
+  (the time alone was checked); fixed, with a test. The rest small: stale comments, the
+  plan's leftover history, a test for a refused `set`'s printout.
+- Host tests, `npm test` (154), lint and both builds clean.
+
+## 12 Dec 2026: the false "tilted too far" stops fixed in code (PicoB)
+
+- **Why they happened:** the tilt filter pulled toward the accelerometer's direction on
+  every sample. A hard shake clips the reading at ±2 g; when the up-down part nears or
+  crosses zero, a small sideways offset becomes an angle near 90-180°, always the same
+  way. In a host test (1 ± 1.5 g at 25 Hz, 0.05 g sideways) the tilt reached 50°.
+- **Fix 1** (`odometry.c`): gravity only from samples whose length is 0.85-1.15 g;
+  otherwise the gyro alone. The same shake: at most 1.7°.
+- **Fix 2** (`drive.c`): the tilt fault only after 15° for 0.3 s (`DRIVE_TILT_TIME_S`),
+  also while standing still between moves. 20° for 0.2 s, twice: no stop; held: off
+  after 0.31 s. A fresh review found nothing important; its four small points fixed.
+- Host tests, lint and the build clean. Not flashed yet.
+
 ## 12 Dec 2026: a drive round the room (boot f735872a): the tilt stops explained
 
 - **Driven** by Claude after a server and robot restart (the new log check on): a turn

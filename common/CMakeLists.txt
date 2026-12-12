@@ -13,3 +13,8 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_L
 mounting_header(${CMAKE_CURRENT_LIST_DIR}/mounting.json ${CMAKE_BINARY_DIR}/generated/robot_mounting.h)
 add_library(common_mounting INTERFACE)
 target_include_directories(common_mounting INTERFACE ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_BINARY_DIR}/generated)
+
+# Settings a Pico's console reads and sets while it runs (setting.h).
+add_library(common_setting INTERFACE)
+target_sources(common_setting INTERFACE ${CMAKE_CURRENT_LIST_DIR}/setting.c)
+target_include_directories(common_setting INTERFACE ${CMAKE_CURRENT_LIST_DIR})

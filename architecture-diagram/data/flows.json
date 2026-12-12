@@ -138,7 +138,7 @@
   {
     "id": "tilt-stop",
     "name": "Tilt stop",
-    "description": "PicoB switches the motors off when pitch or roll passes 15°; only the two angles are read out of odometry.",
+    "description": "PicoB switches the motors off when pitch or roll stays past 15° for 0.3 s; only the two angles are read out of odometry.",
     "parent": "odometry",
     "steps": [
       {
@@ -161,7 +161,7 @@
         ],
         "bytes": 8,
         "path": "picoB/app/drive.c",
-        "code": "fabsf(odometry->pitch_rad) > MAX_TILT_RAD"
+        "code": "fabsf(odometry->pitch_rad) > max_tilt_rad"
       }
     ]
   },

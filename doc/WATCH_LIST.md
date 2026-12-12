@@ -34,8 +34,8 @@ the date, the boot, what was going on. Fix only when it repeats, or once the cau
   | the two stopped turns | 0.52-0.58 g | 45-47 °/s |
 
   The stored records average 4 samples; PicoB's tilt filter runs on each. The cause, from
-  the code, and the fix are in DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md, Left, 1 (the
-  accelerometer's pull taken even while shaking, clipped at ±2 g). Why turns shake at
+  the code, and the fix: CHANGELOG, 12 Dec, "the false tilted too far stops fixed in
+  code" (the accelerometer's pull taken even while shaking, clipped at ±2 g). Why turns shake at
   all is still open.
 - **Seen:**
   - 12 Dec 2026, boot `b22612ff`: `steer r97` stopped at 37° (snapshot 12, move 11).

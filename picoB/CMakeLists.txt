@@ -20,11 +20,11 @@ target_link_libraries(picoB_bringup picoB_drivers)
 pico_add_extra_outputs(picoB_bringup)
 
 # Robot firmware, the body (doc/ARCHITECTURE.md): wheel control and odometry, commanded by PicoA.
-add_executable(picoB_app app/main.c app/brain.c app/odometry.c app/drive.c)
+add_executable(picoB_app app/main.c app/brain.c app/console.c app/odometry.c app/drive.c)
 pico_set_program_name(picoB_app "picoB_app")
 pico_set_program_version(picoB_app "0.1")
 pico_enable_stdio_uart(picoB_app 0) # UART0 is the link to PicoA
 pico_enable_stdio_usb(picoB_app 1)
 target_compile_options(picoB_app PRIVATE -Wall -Wextra -Wdouble-promotion)
-target_link_libraries(picoB_app picoB_drivers common_link common_mounting)
+target_link_libraries(picoB_app picoB_drivers common_link common_mounting common_setting)
 pico_add_extra_outputs(picoB_app)

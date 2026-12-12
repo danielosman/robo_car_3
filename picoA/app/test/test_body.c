@@ -1,10 +1,11 @@
-// Host test for picoA/app/body.c: the greeting and version check, repeating
-// DRIVE, re-sending MOTORS until PicoB has acted on it (also after a safety stop),
-// respecting PicoB's safety stops, PicoB restarting, the connection timeout,
-// keeping every report (several can arrive in one loop iteration), and PicoB's imu
-// records on PicoA's clock (dropped until the clock is known, both clocks wrapping,
-// the newest kept, the lost counted), the PC's correction on every report (with pose.c:
-// applied once, the history moved once),
+// Host test for picoA/app/body.c: the greeting and version check, repeating CONTROL
+// (the motor switch sent at once, the repeats the retry), respecting PicoB's safety
+// stops (also when PicoB restarts after one), PicoB restarting, the connection
+// timeout, PicoB's commands (passed on, one at a time, DONE or no answer, lines lost
+// counted), keeping every report (several can arrive in one loop iteration), and
+// PicoB's imu records on PicoA's clock (dropped until the clock is known, both clocks
+// wrapping, the newest kept, the lost counted), the PC's correction on every report
+// (with pose.c: applied once, the history moved once),
 // against a fake link with the test playing PicoB. Run from the repo root:
 //   cc -std=c11 -Wall -Wextra -Icommon/test/fakes -Icommon -o build/test_body picoA/app/test/test_body.c && build/test_body
 #include <assert.h>
@@ -16,15 +17,15 @@
 #include "../pose.c" // the two together: pose takes body's reports
 
 // The fake PicoB.
-static bool b_alive;             // sends ODOMETRY and STATUS
-static bool b_hears = true;      // false: MOTORS messages are lost on the way
+static bool b_alive;             // sends ODOMETRY
+static bool b_hears = true;      // false: CONTROL messages are lost on the way
 static bool b_has_imu = true;
 static odometry_report_t b_odometry;
-static status_report_t b_status;
 static int sent[16];             // messages PicoA sent, by type, since the last reset
-static motors_message_t last_motors;
-static drive_message_t last_drive;
+static control_message_t last_control;
 static hello_message_t last_hello;
+static uint8_t last_command_id;
+static char last_command[LINK_MAX_BODY + 1];
 
 static void reset_counts(void) { memset(sent, 0, sizeof sent); }
 
@@ -33,47 +34,109 @@ static void b_hello(uint8_t version, bool is_reply) {
     fake_link_deliver(MESSAGE_HELLO, &h, sizeof h);
 }
 
+static void b_log(const char *text) { fake_link_deliver(MESSAGE_LOG, text, strlen(text)); }
+
+static void b_done(uint8_t id, bool ok, uint8_t lines) {
+    done_message_t d = {.id = id, .ok = ok, .lines = lines};
+    fake_link_deliver(MESSAGE_DONE, &d, sizeof d);
+}
+
+// What PicoA sent since the last look, PicoB acting on it.
+static void take_sent(void) {
+    for (int k = 0; k < fake_sent_n; k++) {
+        const link_message_t *m = &fake_sent[k];
+        sent[m->type]++;
+        if (m->type == MESSAGE_CONTROL) {
+            assert(m->len == sizeof last_control);
+            memcpy(&last_control, m->body, sizeof last_control);
+            // PicoB acts on each request once (see picoB/app/brain.c).
+            if (b_hears && last_control.request != b_odometry.motors_request) {
+                b_odometry.motors_request = last_control.request;
+                if (b_has_imu) { b_odometry.motors_on = last_control.motors_on; b_odometry.stop_reason = STOP_NONE; }
+            }
+        }
+        if (m->type == MESSAGE_HELLO) memcpy(&last_hello, m->body, sizeof last_hello);
+        if (m->type == MESSAGE_COMMAND) {
+            last_command_id = m->body[0];
+            memcpy(last_command, m->body + 1, m->len - 1u);
+            last_command[m->len - 1] = 0;
+        }
+    }
+    fake_sent_n = 0;
+}
+
 // Runs PicoA for `ms` milliseconds, 1 ms per loop iteration, with PicoB answering.
 static void run(int ms) {
     for (int i = 0; i < ms; i++) {
         fake_now_us += 1000;
         body_update();
-        for (int k = 0; k < fake_sent_n; k++) {
-            const link_message_t *m = &fake_sent[k];
-            sent[m->type]++;
-            if (m->type == MESSAGE_MOTORS) {
-                memcpy(&last_motors, m->body, sizeof last_motors);
-                // PicoB acts on each request once (see picoB/app/brain.c).
-                if (b_hears && last_motors.request != b_odometry.motors_request) {
-                    b_odometry.motors_request = last_motors.request;
-                    if (b_has_imu) { b_odometry.motors_on = last_motors.on; b_odometry.stop_reason = STOP_NONE; }
-                }
-            }
-            if (m->type == MESSAGE_DRIVE) memcpy(&last_drive, m->body, sizeof last_drive);
-            if (m->type == MESSAGE_HELLO) memcpy(&last_hello, m->body, sizeof last_hello);
-        }
-        fake_sent_n = 0;
+        take_sent();
         if (b_alive && fake_now_us % LINK_ODOMETRY_PERIOD_US < 1000)
             fake_link_deliver(MESSAGE_ODOMETRY, &b_odometry, sizeof b_odometry);
-        if (b_alive && fake_now_us % LINK_STATUS_PERIOD_US < 1000)
-            fake_link_deliver(MESSAGE_STATUS, &b_status, sizeof b_status);
     }
+}
+
+static void test_commands(void) {
+    uint8_t lost = 99;
+    assert(body_command_ended(&lost) == BODY_COMMAND_NONE);
+    // Passed on as it is; one at a time; its lines counted until DONE.
+    assert(!body_command("") && !body_command("0123456789012345678901234567890123456789012345678901234567890123"));
+    assert(body_command("report"));
+    take_sent();
+    assert(!strcmp(last_command, "report") && sent[MESSAGE_COMMAND] == 1);
+    assert(!body_command("get") && body_command_ended(&lost) == BODY_COMMAND_WAITING);
+    b_log("line 1");
+    b_log("line 3");             // line 2 was lost on the link
+    run(5);
+    assert(body_command_ended(&lost) == BODY_COMMAND_WAITING);
+    b_done((uint8_t)(last_command_id + 1), true, 3); // not ours: ignored
+    run(5);
+    assert(body_command_ended(&lost) == BODY_COMMAND_WAITING);
+    b_done(last_command_id, true, 3);
+    run(5);
+    assert(body_command_ended(&lost) == BODY_COMMAND_OK && lost == 1);
+    assert(body_command_ended(&lost) == BODY_COMMAND_NONE); // given once
+    // Refused: PicoB said why.
+    assert(body_command("set x 1"));
+    take_sent();
+    b_log("x is not a setting");
+    b_done(last_command_id, false, 1);
+    run(5);
+    assert(body_command_ended(&lost) == BODY_COMMAND_REFUSED && lost == 0);
+    // No DONE in time: no answer; a late one is ignored; the next command goes.
+    assert(body_command("report"));
+    take_sent();
+    uint8_t late = last_command_id;
+    run(LINK_COMMAND_TIMEOUT_US / 1000 - 10);
+    assert(body_command_ended(&lost) == BODY_COMMAND_WAITING);
+    run(20);
+    assert(body_command_ended(&lost) == BODY_COMMAND_NO_ANSWER);
+    b_done(late, true, 0);
+    run(5);
+    assert(body_command_ended(&lost) == BODY_COMMAND_NONE);
+    assert(body_command("get"));
+    take_sent();
+    assert(last_command_id != late);
+    b_done(last_command_id, true, 0);
+    run(5);
+    assert(body_command_ended(&lost) == BODY_COMMAND_OK);
+    printf("commands: passed on, one at a time, OK / refused / no answer, lost lines counted\n");
 }
 
 int main(void) {
     fake_now_us = FAKE_CLOCK_WRAP_US - 10000000; // the clock wraps during the test
     body_init();
 
-    // Until PicoB answers: HELLO once a second, nothing else.
+    // Until PicoB answers: HELLO once a second, nothing else; no command goes.
     run(2500);
     assert(sent[MESSAGE_HELLO] == 3 && !last_hello.is_reply);
-    assert(sent[MESSAGE_DRIVE] == 0 && sent[MESSAGE_MOTORS] == 0 && !body_connected());
+    assert(sent[MESSAGE_CONTROL] == 0 && !body_connected() && !body_command("report"));
 
-    // PicoB with the wrong protocol version: not greeted, still no DRIVE.
+    // PicoB with the wrong protocol version: not greeted, still no CONTROL.
     reset_counts();
     b_hello(LINK_PROTOCOL_VERSION + 1, false);
     run(500);
-    assert(sent[MESSAGE_DRIVE] == 0 && !body_connected());
+    assert(sent[MESSAGE_CONTROL] == 0 && !body_connected());
 
     // The right version: PicoA replies; connected once reports arrive.
     reset_counts();
@@ -85,35 +148,43 @@ int main(void) {
     run(100);
     assert(body_connected());
 
-    // DRIVE repeats often enough for PicoB's 250 ms timeout, with the latest command.
+    // CONTROL repeats often enough for PicoB's 250 ms timeout, with the latest speed.
     body_drive(0.1f, -0.2f);
     reset_counts();
     run(1000);
-    assert(sent[MESSAGE_DRIVE] >= 1000000 / LINK_DRIVE_TIMEOUT_US * 4);
-    assert(last_drive.v_mps == 0.1f && last_drive.w_radps == -0.2f);
+    assert(sent[MESSAGE_CONTROL] >= 1000000 / LINK_CONTROL_PERIOD_US - 1);
+    assert(last_control.v_mps == 0.1f && last_control.w_radps == -0.2f && !last_control.motors_on);
 
-    // Motors on: re-sent while PicoB hasn't acted on it (a lost message), then quiet.
+    // Motors on: sent at once, a new request; repeated while PicoB hasn't heard it (a
+    // lost message), then acted on.
     b_hears = false;
     reset_counts();
     body_motors(true);
+    take_sent();
+    assert(sent[MESSAGE_CONTROL] == 1 && last_control.motors_on);
     run(1000);
-    assert(sent[MESSAGE_MOTORS] >= 4 && last_motors.on);
+    assert(!b_odometry.motors_on && last_control.motors_on);
     b_hears = true;
-    run(300);
-    assert(b_odometry.motors_on);
-    reset_counts();
-    run(1000);
-    assert(sent[MESSAGE_MOTORS] == 0);
+    run(100);
+    assert(b_odometry.motors_on && b_odometry.motors_request == last_control.request);
 
-    // A safety stop on PicoB: PicoA doesn't switch the motors back on, and the drive command is cleared.
+    // A safety stop on PicoB: PicoA doesn't switch the motors back on, and from now on
+    // its CONTROL says motors off, speed 0 (the same request).
+    uint8_t request = last_control.request;
     b_odometry.motors_on = false;
     b_odometry.stop_reason = STOP_TILT;
-    reset_counts();
     run(1000);
-    assert(sent[MESSAGE_MOTORS] == 0 && !b_odometry.motors_on);
-    assert(last_drive.v_mps == 0 && last_drive.w_radps == 0);
-    // Only an explicit request switches them on again, even if its first MOTORS
+    assert(!b_odometry.motors_on && !last_control.motors_on && last_control.request == request);
+    assert(last_control.v_mps == 0 && last_control.w_radps == 0);
+    // PicoB restarts after the stop (its last request back to 0): it acts on the
+    // repeated request, which says off. The motors stay off.
+    b_odometry = (odometry_report_t){0};
+    b_hello(LINK_PROTOCOL_VERSION, false);
+    run(500);
+    assert(b_odometry.motors_request == request && !b_odometry.motors_on);
+    // Only an explicit request switches them on again, even if its first CONTROL
     // is lost: the stale "off + stop reason" reports must not cancel it.
+    b_odometry.stop_reason = STOP_TILT;
     b_hears = false;
     body_motors(true);
     run(150);
@@ -121,8 +192,8 @@ int main(void) {
     run(300);
     assert(b_odometry.motors_on && b_odometry.stop_reason == STOP_NONE);
 
-    // PicoB restarts: reports stop during its ~1 s gyro calibration, then it
-    // greets again with the motors off and no request seen. Motors restored.
+    // PicoB restarts while driving: reports stop during its ~1 s gyro calibration, then
+    // it greets again with the motors off and no request seen. Motors restored.
     b_alive = false;
     run(1200);
     assert(!body_connected());
@@ -134,23 +205,23 @@ int main(void) {
     assert(sent[MESSAGE_HELLO] == 1 && last_hello.is_reply);
     assert(body_connected() && b_odometry.motors_on);
 
-    // No IMU on PicoB: it acts on the request but refuses, and PicoA stops asking.
+    // No IMU on PicoB: it acts on the request but refuses; PicoA keeps repeating it
+    // (PicoB ignores repeats).
     b_has_imu = false;
     b_odometry.motors_on = false;
     b_odometry.imu_error = true;
     body_motors(true);
-    run(100);
-    reset_counts();
     run(1000);
-    assert(sent[MESSAGE_MOTORS] == 0 && !b_odometry.motors_on);
+    assert(!b_odometry.motors_on);
     b_odometry.imu_error = false;
     b_has_imu = true;
 
-    // STATUS and ODOMETRY are decoded.
-    b_status.gyro_bias_radps = 0.0123f;
+    // ODOMETRY is decoded.
     b_odometry.yaw_rad = 1.5f;
     run(600);
-    assert(body_status()->gyro_bias_radps == 0.0123f && body_odometry()->yaw_rad == 1.5f);
+    assert(body_odometry()->yaw_rad == 1.5f);
+
+    test_commands();
 
     // PicoB goes quiet: disconnected within 10 report periods.
     b_alive = false;
@@ -331,6 +402,6 @@ int main(void) {
     assert(!body_imu_take(&got) && body_imu_received() == received0);
     printf("ok: imu records dropped from a PicoB with another version\n");
 
-    printf("OK: body greets, repeats DRIVE, re-sends MOTORS, respects safety stops, times out, syncs clocks, keeps imu records\n");
+    printf("OK: body greets, repeats CONTROL, respects safety stops, passes commands on, times out, syncs clocks, keeps imu records\n");
     return 0;
 }

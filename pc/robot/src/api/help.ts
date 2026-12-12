@@ -37,7 +37,7 @@ ${MOVES.map(m => {
   return `  ${(m.letter + values).padEnd(18)} ${m.does}`;
 }).join("\n")}
 
-Every move needs its numbers. Each stands still 200 ms before and after (robot config
+Every move needs its numbers. Each stands still 200 ms before and after (robot set
 pre_ms, post_ms); the robot sends its ToF frames and imu records meanwhile (robot frames
 and robot imu show them).
 With auto_snap on (the default, robot config), a snap runs after each move, with its
@@ -57,7 +57,18 @@ const ACTIONS_HELP: Record<string, string> = {
         "A move in idle switches to manual.",
   report: "robot report\n\nAsks the robot for its status printout (its word status) and answers it as printout: the link to\n" +
           "PicoB, the WiFi and the server lanes (what was dropped), the loop's worst time, the ToF rate, RAM free, the\n" +
-          "moves ended, the IMU records (received, lost, dropped). Everything the robot prints is also in robot log.",
+          "moves ended, the IMU records received and lost on PicoA. PicoB's own numbers: robot picob report.\n" +
+          "Everything the robot prints is also in robot log.",
+  get: "robot get\n\nThe robot's (PicoA's) settings as printout: name, value, unit, range. pre_ms, post_ms: how long it stands\n" +
+       "still before and after each move (200 ms each at power-up). PicoB's: robot picob get.",
+  set: "robot set <name> <value>\n\nSets one of the robot's (PicoA's) settings until it restarts, from the next move on:\n" +
+       "  robot set pre_ms 300\nThe robot checks the name and the range; refused, its printout says why.",
+  picob: "robot picob <text>\n\nOne of PicoB's commands, passed on as typed (at most 40 characters); PicoB's lines are the\n" +
+         "printout. PicoB's commands are its own (picoB/app/console.h), so a new one needs only a PicoB flash:\n" +
+         "  robot picob report                what the tilt saw since the motors went on; the gyro bias; IMU records lost\n" +
+         "  robot picob get                   PicoB's settings: tilt_max_deg, tilt_time_s, tilt_tau_s, gravity_min_g, gravity_max_g\n" +
+         "  robot picob set tilt_time_s 0.5   one of them, until PicoB restarts\n" +
+         "picob_lost: PicoB isn't connected, or didn't answer within 1 s (the command may have run).",
   check: "robot check <moves>\n\nSays what drive, rotate and goto would do on the PC's map at the newest snapshot. Nothing moves.\n" +
          "Each move is checked from where the one before would end. The answers look like steer's.\n" +
          "  robot check d80 r90 g120,40",
@@ -74,8 +85,10 @@ Queued, one at a time, in order:
   robot snap                       Takes a snapshot.
   robot clear_map                  Clears the map.
   robot mode idle|manual           Sets the mode.
-  robot config pre_ms|post_ms <ms> How long the robot stands still before / after each move.
+  robot get                        The robot's settings (pre_ms, post_ms).
+  robot set <name> <value>         Sets one: robot set pre_ms 300.
   robot report                     The robot's own counters: link, loop time, ToF rate, RAM, IMU.
+  robot picob <text>               One of PicoB's commands: report, get, set <name> <value>.
   robot stop                       Stops at once, skipping the queue; drops what waits.
 
 At once:

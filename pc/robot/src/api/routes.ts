@@ -7,7 +7,7 @@
 // queued. check, the reads (reads.ts), and detect, detect_save and objects (objects/api.ts) answer one JSON object at once. A command
 // the API can't take is answered 400 ("result":"failed"); an unknown one 404.
 import { Hono } from "hono";
-import { commandText, parseAction, parseSteer, withSnaps, type Command, type Parsed } from "./commands.ts";
+import { commandText, parseAction, parseSteer, PRINTS, withSnaps, type Command, type Parsed } from "./commands.ts";
 import type { Answer, Sender } from "./answers.ts";
 import { checkMoves } from "./check.ts";
 import { help } from "./help.ts";
@@ -34,8 +34,7 @@ export function createApi(ctx: ApiContext): Hono {
     const sender: Sender = c.req.query("from") === "page" ? "page" : "cli";
     const refuse = (why: string) => json(line({ command: `${name} ${arg}`.trim(), result: "failed", why }), 400);
 
-    // config's auto_snap, correct and config alone are read here; pre_ms and post_ms go to the robot.
-    const queuedAction = parseAction(name, "") !== null && (name !== "config" || /^(pre|post)_ms\b/.test(arg));
+    const queuedAction = parseAction(name, "") !== null;
     if (name === "steer" || name === "check" || name === "stop" || queuedAction) {
       const parsed: Parsed = name === "steer" || name === "check" ? parseSteer(arg)
         : name === "stop" ? (arg ? { error: "stop takes nothing" } : { commands: [{ name: "stop", values: [] }] })
@@ -69,34 +68,28 @@ export function createApi(ctx: ApiContext): Hono {
     }
   }
 
-  // A config pre_ms / post_ms the robot took: the still times now (until a move says them).
-  function stillSet(a: Answer): void {
-    const m = /^config (pre|post)_ms (\d+)$/.exec(a.command);
-    if (!m || a.result !== "ok") return;
-    const now = ctx.live.still ?? { preMs: 200, postMs: 200 }; // not said yet: the robot's power-up values
-    ctx.live.setStill(m[1] === "pre" ? Number(m[2]) : now.preMs, m[1] === "post" ? Number(m[2]) : now.postMs);
-  }
-
-  // Into the queue (stop past it); each answer streams back as its command ends. A
-  // report's answer carries the robot's text that came while it waited (its printout).
+  // Into the queue (stop past it); each answer streams back as its command ends. The
+  // answer of a command that prints (PRINTS: report, get, set, picob) carries the
+  // robot's lines that came while it ran (its printout), also when it was refused (the
+  // lines say why).
   function queued(commands: Command[], sender: Sender, nowait: boolean): Response {
     let open = true;
-    const text: string[] = [];
-    const listen = (item: LogItem) => { if (item.kind === "text") text.push(item.text); };
-    const reports = commands.some(c => c.name === "report");
-    if (reports) ctx.log.on("item", listen);
+    let text: string[] | null = null; // collecting: a printing command runs
+    const listen = (item: LogItem) => { if (item.kind === "text" && text) text.push(item.text); };
+    const prints = commands.some(c => PRINTS.has(c.name));
+    if (prints) ctx.log.on("item", listen);
+    const started = (c: Command) => { text = PRINTS.has(c.name) ? [] : null; };
     const stream = new ReadableStream<string>({
       start(controller) {
         const write = (a: Answer) => {
-          stillSet(a);
-          if (a.command === "report") {
-            ctx.log.off("item", listen);
-            if (a.result === "ok") a = { ...a, printout: text.join("").split("\n").filter(l => l) };
+          if (text) {
+            if (a.result !== "dropped") a = { ...a, printout: text.join("").split("\n").filter(l => l) };
+            text = null;
           }
           if (open) controller.enqueue(`${line(a)}\n`);
         };
-        const close = () => { if (open) { open = false; controller.close(); } };
-        const finished = commands[0].name === "stop" ? ctx.queue.stop(sender, write) : ctx.queue.submit(commands, sender, write);
+        const close = () => { if (prints) ctx.log.off("item", listen); if (open) { open = false; controller.close(); } };
+        const finished = commands[0].name === "stop" ? ctx.queue.stop(sender, write) : ctx.queue.submit(commands, sender, write, started);
         if (nowait) { controller.enqueue(`${line({ queued: commands.map(commandText) })}\n`); close(); }
         else void finished.then(close);
       },

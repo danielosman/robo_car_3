@@ -30,7 +30,7 @@ import { ingest } from "./ingest.ts";
 import { BootFolders } from "./boot_folders.ts";
 import { Log } from "./log.ts";
 import { LiveRobot } from "./live.ts";
-import { wireCheck, type Corrected, type Hello, type MoveStart } from "./wire.ts";
+import { wireCheck, type Corrected, type Hello } from "./wire.ts";
 import { CommandRunner, StoredSnapshots } from "./api/runner.ts";
 import { Corrections } from "./api/corrections.ts";
 import { CommandQueue } from "./api/queue.ts";
@@ -79,7 +79,6 @@ async function main(): Promise<void> {
   const rawPose = (p: LivePose) => corrections.raw(live.boot, p);
   robot.on("hello", (h: Hello) => { live.setBoot(h.bootId); corrections.robotHas(h.bootId).catch(err => note(`the robot's correction NOT read: ${(err as Error).message}`)); });
   robot.on("corrected", (c: Corrected) => corrections.heard(live.boot, c));
-  robot.on("moveStart", (m: MoveStart) => live.setStill(m.preMs, m.postMs));
   robot.on("pose", (p: LivePose) => { live.setPose(p); broadcast({ type: "pose", pose: rawPose(p) }); });
   robot.on("text", (text: string) => log.text(text));
   robot.on("note", note);

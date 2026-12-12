@@ -8,13 +8,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define LINK_PROTOCOL_VERSION 7
+#define LINK_PROTOCOL_VERSION 8
 
 // Timing both sides rely on.
 #define LINK_HELLO_PERIOD_US   1000000 // HELLO repeats until answered
-#define LINK_DRIVE_TIMEOUT_US  250000  // PicoB stops the motors without a DRIVE this long
+#define LINK_CONTROL_PERIOD_US 50000   // PicoA sends CONTROL this often, and at once when the motors switch
+#define LINK_DRIVE_TIMEOUT_US  250000  // PicoB stops the motors without a CONTROL this long
 #define LINK_ODOMETRY_PERIOD_US    20000   // PicoB sends ODOMETRY at 50 Hz
-#define LINK_STATUS_PERIOD_US  500000  // PicoB sends STATUS at 2 Hz
 // The IMU measures 416 times a second; PicoB averages each 4 of its samples into one
 // imu_record_t (104 a second) and sends each as soon as it is made.
 #define IMU_RECORD_SAMPLES     4
@@ -22,28 +22,50 @@
 
 enum {
     MESSAGE_HELLO = 1, // both ways, hello_message_t: each side repeats it until answered
-    MESSAGE_MOTORS,    // A -> B, motors_message_t
-    MESSAGE_DRIVE,     // A -> B, drive_message_t, repeated well within LINK_DRIVE_TIMEOUT_US
-    MESSAGE_ODOMETRY,      // B -> A, odometry_report_t, every LINK_ODOMETRY_PERIOD_US
-    MESSAGE_LOG,       // B -> A, text without terminator; PicoA prints it in its debug log
-    MESSAGE_STATUS,    // B -> A, status_report_t, every LINK_STATUS_PERIOD_US
+    MESSAGE_CONTROL,   // A -> B, control_message_t, every LINK_CONTROL_PERIOD_US
+    MESSAGE_ODOMETRY,  // B -> A, odometry_report_t, every LINK_ODOMETRY_PERIOD_US
+    MESSAGE_LOG,       // B -> A, text without terminator: an answer's line, or an event (a safety stop)
     MESSAGE_IMU,       // B -> A, imu_record_t, one each IMU_RECORD_PERIOD_US, from PicoB's start
+    MESSAGE_COMMAND,   // A -> B, command_message_t: one of PicoB's commands (picoB/app/console.h), as text
+    MESSAGE_DONE,      // B -> A, done_message_t: the command has ended; its LOG lines came just before
 };
+
+// Debug data is an answer or an event, never a stream (doc/COMMUNICATION_PLAN.md).
+// PicoB's commands travel as text, so a new one needs only PicoB's firmware: PicoA
+// passes them through ("picob <text>", picoA/app/commands.h). PicoB runs a command at
+// once, start to end: its LOG lines and DONE go back to back.
+#define LINK_COMMAND_TEXT_MAX  63      // LINK_MAX_BODY (link.h) less the id: both ends check it
+#define LINK_COMMAND_TIMEOUT_US 1000000 // PicoA gives up waiting for the DONE after this
 
 typedef struct __attribute__((packed)) {
     uint8_t version;  // LINK_PROTOCOL_VERSION
     bool is_reply;    // answering the other side's HELLO; replies are not answered
 } hello_message_t;
 
+// What PicoA wants, repeated (the repeats are the retry). PicoB acts on motors_on only
+// when request is new (PicoB echoes the last in odometry_report_t.motors_request): on
+// clears a safety stop; a repeat after a stop doesn't undo it. Motors on: PicoB
+// switches them on first, then takes the speed. Once PicoA sees a safety stop it sends
+// motors off and speed 0 until it asks again, so a PicoB that restarts (its last
+// request back to 0) never switches the motors on by itself.
 typedef struct __attribute__((packed)) {
-    bool on;          // on also clears a safety stop
-    uint8_t request;  // numbers each request; PicoB echoes it in odometry_report_t.motors_request
-} motors_message_t;
-
-typedef struct __attribute__((packed)) {
+    bool motors_on;
+    uint8_t request;  // 1-255, a new one with each switch; 0 is PicoB's "none yet"
     float v_mps;      // forward speed
     float w_radps;    // turn rate, + = left
-} drive_message_t;
+} control_message_t;
+
+// The body is the id, then the text: printable ASCII, no terminator, 1 to LINK_COMMAND_TEXT_MAX bytes.
+typedef struct __attribute__((packed)) {
+    uint8_t id;       // numbers each command; the ANSWER echoes it
+    char text[LINK_COMMAND_TEXT_MAX];
+} command_message_t;
+
+typedef struct __attribute__((packed)) {
+    uint8_t id;       // the COMMAND's
+    bool ok;          // false: not a command, or a value refused (the LOG lines before say why)
+    uint8_t lines;    // LOG lines PicoB sent for it: PicoA can tell if some were lost
+} done_message_t;
 
 // Why PicoB switched the motors off by itself. The motors stay off until PicoA
 // switches them on again, which clears the reason. Texts fit in a LOG message.
@@ -75,7 +97,7 @@ typedef struct __attribute__((packed)) {
     bool stationary;         // wheels and gyro still for 0.5 s
     bool motors_on;
     uint8_t stop_reason;     // STOP_*: why PicoB switched the motors off by itself
-    uint8_t motors_request;  // the last MOTORS request PicoB acted on (0 = none since it started)
+    uint8_t motors_request;  // the last CONTROL request PicoB acted on (0 = none since it started)
     bool imu_error;          // no IMU: odometry is frozen and the motors stay off
 } odometry_report_t;
 
@@ -94,10 +116,3 @@ typedef struct __attribute__((packed)) {
     int16_t acceleration[3];        // x, y, z
     int16_t gyro[3];         // x, y, z
 } imu_record_t;
-
-// PicoB's internals, for calibration and diagnosis.
-typedef struct __attribute__((packed)) {
-    float gyro_bias_radps;   // what PicoB currently subtracts from the yaw gyro; re-measured while stationary
-    uint32_t imu_lost;       // imu records made but never sent since PicoB started (its queue full: a slow loop)
-    uint32_t imu_skipped;    // partial records dropped since PicoB started (a sample skipped: a slow loop)
-} status_report_t;

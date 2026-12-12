@@ -135,14 +135,14 @@ Odometry on PicoB, and the tilt stop branching off it, as the code does it today
   {
     "id": "tilt-stop",
     "name": "Tilt stop",
-    "description": "PicoB switches the motors off when pitch or roll passes 15°.",
+    "description": "PicoB switches the motors off when pitch or roll stays past 15° for 0.3 s.",
     "parent": "odometry",
     "steps": [
       { "at": "picoB.odometry.odometry_get" },
       { "change": "pick", "name": "pitch, roll", "at": "picoB.drive.drive_update",
         "keeps": ["pitch_rad", "roll_rad"], "bytes": 8,
         "rate": { "text": "100 Hz", "path": "picoB/app/main.c", "code": "#define CONTROL_PERIOD_US" },
-        "path": "picoB/app/drive.c", "code": "fabsf(odometry->pitch_rad) > MAX_TILT_RAD" }
+        "path": "picoB/app/drive.c", "code": "fabsf(odometry->pitch_rad) > max_tilt_rad" }
     ]
   }
 ]

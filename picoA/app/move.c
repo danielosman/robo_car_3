@@ -24,7 +24,12 @@ typedef struct {
 } move_t;
 
 static enum { IDLE, STARTING, PRE, ACT, POST } phase;
-static int pre_ms = MOVE_PRE_MS_DEFAULT, post_ms = MOVE_POST_MS_DEFAULT;
+// The still times: settings (common/setting.h; "set pre_ms 300"), whole ms.
+static float pre_ms = MOVE_PRE_MS_DEFAULT, post_ms = MOVE_POST_MS_DEFAULT;
+static const setting_t settings[] = {
+    {"pre_ms", &pre_ms, 0, MOVE_STILL_MAX_MS, true, "ms"},
+    {"post_ms", &post_ms, 0, MOVE_STILL_MAX_MS, true, "ms"},
+};
 static move_t cur;              // the running move (phase != IDLE)
 static wire_imu_batch_t batch;  // the running move's imu records not sent yet
 static const move_actor_t *running_actor;
@@ -37,14 +42,12 @@ static uint32_t taken;
 
 const char *move_kind_name(move_kind_t k) { return (unsigned)k < WIRE_MOVE_KINDS ? kind_name[k] : "?"; }
 const char *move_running(void) { return phase == IDLE ? "" : kind_name[cur.kind]; }
-int move_pre_ms(void) { return pre_ms; }
-int move_post_ms(void) { return post_ms; }
+int move_pre_ms(void) { return (int)pre_ms; }
+int move_post_ms(void) { return (int)post_ms; }
 
-bool move_set_still(int pre, int post) {
-    if (pre < 0 || pre > MOVE_STILL_MAX_MS || post < 0 || post > MOVE_STILL_MAX_MS) return false;
-    pre_ms = pre;
-    post_ms = post;
-    return true;
+const setting_t *move_settings(int *n) {
+    *n = (int)(sizeof settings / sizeof settings[0]);
+    return settings;
 }
 
 uint32_t move_endings(move_record_t *out) {
@@ -89,7 +92,7 @@ uint8_t move_wire_end(const move_record_t *r) { return (uint8_t)wire_end_of(r->h
 static move_t numbered_move(move_kind_t k, float p, uint32_t c, bool refused) {
     move_t m = {.number = ++numbered, .command = c, .kind = k, .parameter = p};
     wire_move_start_t s = {.move = m.number, .command = c, .kind = (uint8_t)k, .parameter = p, .t_us = clock_since_start_us(),
-                           .pre_ms = (uint16_t)pre_ms, .post_ms = (uint16_t)post_ms, .flags = refused ? WIRE_MOVE_REFUSED : 0};
+                           .pre_ms = (uint16_t)move_pre_ms(), .post_ms = (uint16_t)move_post_ms(), .flags = refused ? WIRE_MOVE_REFUSED : 0};
     uint8_t message[WIRE_HEADER + WIRE_MOVE_START_SIZE];
     uint32_t n = wire_encode_move_start(&s, message);
     link_pc_send_control(message, n);
@@ -207,7 +210,7 @@ void move_update(void) {
             break;
         }
         phase = PRE;
-        still_until = make_timeout_time_us((uint64_t)pre_ms * 1000);
+        still_until = make_timeout_time_us((uint64_t)move_pre_ms() * 1000);
         // fall through - a pre of 0 ms acts at once
     case PRE:
         if (!time_reached(still_until)) break;
@@ -222,7 +225,7 @@ void move_update(void) {
         body_drive(0, 0);
         cur.act_end = r == MOVE_ACT_OBSTACLE ? MOVE_END_OBSTACLE : r == MOVE_ACT_UNSEEN_FLOOR ? MOVE_END_UNSEEN_FLOOR : MOVE_END_DONE;
         phase = POST;
-        still_until = make_timeout_time_us((uint64_t)post_ms * 1000);
+        still_until = make_timeout_time_us((uint64_t)move_post_ms() * 1000);
         deadline = make_timeout_time_us(POST_MAX_US);
         break;
     }

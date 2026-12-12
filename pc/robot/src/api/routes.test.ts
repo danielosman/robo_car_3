@@ -34,13 +34,16 @@ class EchoRobot extends EventEmitter {
     const line = `${text} #${n_}`;
     this.lines.push(line);
     if (text === "status") this.printed("Link to PicoB: ok\nToF: 10 Hz set, 10.0 frames a second\n");
+    if (text === "picob report") this.printed("B: Gyro bias +0.0100 deg/s\nB: Tilt watch: 2080 samples, 0 not gravity\n");
+    if (text.startsWith("drive")) this.printed("Move 3 started\n");
+    if (text === "set bad 1") this.printed("Command refused: \"set bad 1\": bad is not a setting (get lists them)\n");
     if (text === "map") {
       const cells = Buffer.alloc(3 * 60 * 60);
       cells[3600 + 35 * 60 + 30] = (10 << 4) | 2; // L1 occupied 50 cm ahead
       setTimeout(() => this.emit("mapWindow", { originX: -30, originY: -30, cellsX: 60, cellsY: 60, cells }), 3);
     }
     const n = Number(/#(\d+)$/.exec(line)![1]), snap = line.startsWith("snap") ? 5 : null;
-    setTimeout(() => this.emit("done", { n, end: line.startsWith("drive") ? this.end : "ok", pose: { x: 0.43, y: -0.04, yaw: 0 },
+    setTimeout(() => this.emit("done", { n, end: line.startsWith("drive") ? this.end : text === "set bad 1" ? "out_of_range" : "ok", pose: { x: 0.43, y: -0.04, yaw: 0 },
                                          movedM: 0.31, rotatedDeg: 0, goalM: null, snapshot: snap }), 5);
     return true;
   }
@@ -94,14 +97,15 @@ test("steer and the actions: one JSON line per command as it ends; refused; stop
     assert.equal((await post("snap")).text, `{"command":"snap","result":"ok",${AT},"snapshot":5}\n`);
     assert.equal((await post("recording", "on")).status, 404); // gone with the recorder
     assert.equal((await post("mode", "fast")).status, 400);
-    // The still times go to the robot, queued; config shows them (and auto_snap).
-    assert.equal((await post("config", "pre_ms 300")).text, '{"command":"config pre_ms 300","result":"ok"}\n');
-    assert.equal(robot.lines.at(-1), "config pre_ms 300 #8");
-    assert.equal((await post("config", "post_ms 2001")).status, 400);
-    assert.equal((await post("config", "")).text, '{\n  "auto_snap": true,\n  "correct": false,\n  "pre_ms": 300,\n  "post_ms": 200\n}\n');
+    // The robot's settings go to it, queued; its lines are the printout. config is the server's.
+    assert.equal((await post("set", "pre_ms 300")).text, '{"command":"set pre_ms 300","result":"ok","printout":[]}\n');
+    assert.equal(robot.lines.at(-1), "set pre_ms 300 #8");
+    assert.equal((await post("set", "pre_ms")).status, 400);
+    assert.equal((await post("config", "pre_ms 300")).status, 400);
+    assert.equal((await post("config", "")).text, '{\n  "auto_snap": true,\n  "correct": false\n}\n');
     assert.equal((await post("stop")).text, `{"command":"stop","result":"ok",${AT}}\n`);
     assert.equal((await post("clear_map", "", "?nowait")).text, '{"queued":["clear_map"]}\n');
-    assert.equal((await post("config", "auto_snap off")).text, '{\n  "auto_snap": false,\n  "correct": false,\n  "pre_ms": 300,\n  "post_ms": 200\n}\n');
+    assert.equal((await post("config", "auto_snap off")).text, '{\n  "auto_snap": false,\n  "correct": false\n}\n');
     robot.end = "ok";
     assert.equal((await post("steer", "d10", "?nowait")).text, '{"queued":["steer d10"]}\n');
   } finally { await done(); }
@@ -117,6 +121,23 @@ test("report: the robot's status word; its printout in the answer and in the log
     assert.equal(r.text, `{"command":"report","result":"ok","printout":["Link to PicoB: ok","ToF: 10 Hz set, 10.0 frames a second"]}\n`);
     assert.ok(log.tail(5).some(l => l.includes("ToF: 10 Hz set")));
     assert.equal((await post("report", "now")).status, 400);
+  } finally { await done(); }
+});
+
+test("picob: passed on as typed; the printout only its own lines, not those of a move queued before it", { skip }, async () => {
+  const { post, robot, log, done } = await setUp();
+  try {
+    robot.printed = text => log.text(text);
+    const r = await post("steer", "d10 r0");
+    assert.ok(!r.text.includes("printout"));
+    const [move, picob] = await Promise.all([post("steer", "d10"), post("picob", "report")]);
+    assert.ok(move.text.includes('"command":"steer d10"'));
+    assert.equal(robot.lines.filter(l => l.startsWith("picob")).at(-1)?.replace(/ #\d+$/, ""), "picob report");
+    assert.equal(picob.text, '{"command":"picob report","result":"ok","printout":["B: Gyro bias +0.0100 deg/s","B: Tilt watch: 2080 samples, 0 not gravity"]}\n');
+    assert.equal((await post("picob", "")).status, 400);
+    // Refused: the robot's line, which says why, is the printout.
+    assert.equal((await post("set", "bad 1")).text, '{"command":"set bad 1","result":"failed","why":"refused by the robot: \\"set bad 1\\" (printout says why)",' +
+                 '"printout":["Command refused: \\"set bad 1\\": bad is not a setting (get lists them)"]}\n');
   } finally { await done(); }
 });
 

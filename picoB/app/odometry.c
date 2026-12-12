@@ -11,7 +11,17 @@
 #define MAX_DT_S          0.1f   // longer gaps (a stalled loop) are not trusted
 
 #define WHEEL_SPEED_TAU_S 0.03f  // low-pass on wheel speeds from encoder steps
-#define TILT_TAU_S        0.5f   // complementary filter: gyro below, gravity above
+// The tilt's settings (console.h: get, set), at their power-up values. Complementary
+// filter: gyro below tilt_tau_s, gravity above. The accelerometer is gravity alone only
+// when its length is near 1 g; a shake moves it far from that and clips it at the ±2 g
+// range; then the gyro alone carries the tilt.
+static float tilt_tau_s = 0.5f, gravity_min_g = 0.85f, gravity_max_g = 1.15f;
+static const setting_t settings[] = {
+    {"tilt_tau_s", &tilt_tau_s, 0.05f, 10, false, "s"},
+    {"gravity_min_g", &gravity_min_g, 0, 1, false, "g"}, // 0 and 4: every sample (the longest, clipped: 3.5 g)
+    {"gravity_max_g", &gravity_max_g, 1, 4, false, "g"},
+};
+static odometry_tilt_watch_t watch;
 #define STILL_SPEED_MPS   0.005f
 #define STILL_TURN_DPS    3.0f   // excludes being turned by hand with the wheels still
 #define STILL_TIME_S      0.5f
@@ -115,10 +125,35 @@ static void update_tilt(const float acceleration_g[3], const float gyro_dps[3], 
         have_tilt = true;
         return;
     }
-    float w = dt / (TILT_TAU_S + dt);
+    float length_g = sqrtf(acceleration_g[0] * acceleration_g[0] + acceleration_g[1] * acceleration_g[1] +
+                           acceleration_g[2] * acceleration_g[2]);
+    bool gravity = length_g >= gravity_min_g && length_g <= gravity_max_g;
+    float w = gravity ? dt / (tilt_tau_s + dt) : 0;
     // Nose up is a negative rotation about the left (y) axis; left side up is positive about x.
     o.pitch_rad = (1 - w) * (o.pitch_rad - gyro_dps[1] * RAD_PER_DEG * dt) + w * acceleration_pitch;
     o.roll_rad = (1 - w) * (o.roll_rad + gyro_dps[0] * RAD_PER_DEG * dt) + w * acceleration_roll;
+
+    watch.samples++;
+    if (!gravity) watch.not_gravity++;
+    watch.min_g = watch.samples == 1 ? length_g : fminf(watch.min_g, length_g);
+    watch.max_g = fmaxf(watch.max_g, length_g);
+    watch.max_pitch_rad = fmaxf(watch.max_pitch_rad, fabsf(o.pitch_rad));
+    watch.max_roll_rad = fmaxf(watch.max_roll_rad, fabsf(o.roll_rad));
+}
+
+// A count at the end of its range: the sensor clipped.
+static bool clipped(const int16_t v[3]) {
+    for (int i = 0; i < 3; i++) if (v[i] == INT16_MAX || v[i] == INT16_MIN) return true;
+    return false;
+}
+
+void odometry_tilt_watch_reset(void) { memset(&watch, 0, sizeof watch); }
+
+const odometry_tilt_watch_t *odometry_tilt_watch(void) { return &watch; }
+
+const setting_t *odometry_settings(int *n) {
+    *n = (int)(sizeof settings / sizeof settings[0]);
+    return settings;
 }
 
 // The average of IMU_RECORD_SAMPLES counts that add up to total: the nearest count,
@@ -181,7 +216,12 @@ void odometry_update(void) {
     to_robot_frame(&s, acceleration_g, gyro_dps);
     update_heading(gyro_dps[2], dt); // first: the wheel step uses this step's turn
     update_wheels(dt);
+    uint32_t taken = watch.samples;
     update_tilt(acceleration_g, gyro_dps, dt);
+    if (watch.samples != taken) { // the tilt took it (not the first sample, which only starts it)
+        if (clipped(counts.acceleration)) watch.acceleration_clipped++;
+        if (clipped(counts.gyro)) watch.gyro_clipped++;
+    }
 }
 
 const odometry_t *odometry_get(void) { return &o; }

@@ -17,6 +17,7 @@
 #include "loop_statistics.h"
 #include "mode.h"
 #include "snapshot.h"
+#include "setting.h"
 #include "commands.h"
 
 #define GREETING_DELAY_US 1000000  // the Mac drops what arrives the moment the port opens
@@ -24,12 +25,14 @@
 // printf takes doubles; the (double) casts below are for printing only.
 
 static bool usb_was_connected, wifi_was_connected, greeted;
+static bool picob_waiting;    // a picob command waits for PicoB (body_command): its number
+static uint32_t picob_n;
 static absolute_time_t greeting_time;
 
 static void greet(void) {
     printf("\nPicoA robot firmware. Commands, one per line: drive <cm>, rotate <deg>, goto <x cm> <y cm>,\n"
-           "watch <s>, snap, map, clear_map, config pre_ms|post_ms <ms>, correct <x mm> <y mm> <yaw 0.01 deg>,\n"
-           "mode idle|manual, stop, status\n");
+           "watch <s>, snap, map, clear_map, set <name> <value>, get, correct <x mm> <y mm> <yaw 0.01 deg>,\n"
+           "mode idle|manual, stop, status, picob <PicoB's command>\n");
 }
 
 static void print_link(void) {
@@ -48,11 +51,10 @@ static void print_body(void) {
     }
     const odometry_report_t *o = body_odometry();
     printf("x %+6.1f cm  y %+6.1f cm  yaw %+7.1f deg  v %+5.1f cm/s  w %+6.1f deg/s  "
-           "pitch %+5.1f  roll %+5.1f  bias %+.4f deg/s  %s  motors %s%s%s\n",
+           "pitch %+5.1f  roll %+5.1f  %s  motors %s%s%s\n",
            (double)(o->x_m * 100), (double)(o->y_m * 100), (double)(o->yaw_rad * DEG_PER_RAD),
            (double)(o->v_mps * 100), (double)(o->w_radps * DEG_PER_RAD),
            (double)(o->pitch_rad * DEG_PER_RAD), (double)(o->roll_rad * DEG_PER_RAD),
-           (double)(body_status()->gyro_bias_radps * DEG_PER_RAD),
            o->stationary ? "still " : "moving", o->motors_on ? "on" : "off",
            o->stop_reason != STOP_NONE ? " (safety stop)" : "", o->imu_error ? "  IMU ERROR" : "");
 }
@@ -90,11 +92,10 @@ static void print_status(void) {
     print_ram();
     printf("Mode: %s\n", mode_name(mode_get()));
     snapshot_print_status();
-    printf("Moves: %lu ended; still %d ms before and %d ms after each (config pre_ms, post_ms)\n",
+    printf("Moves: %lu ended; still %d ms before and %d ms after each (set pre_ms, post_ms)\n",
            (unsigned long)move_endings(NULL), move_pre_ms(), move_post_ms());
-    printf("IMU: %lu records from PicoB (104 a second), %lu not taken in time; on PicoB %lu lost (its queue full), %lu dropped (a sample skipped)\n",
-           (unsigned long)body_imu_received(), (unsigned long)body_imu_lost(), (unsigned long)body_status()->imu_lost,
-           (unsigned long)body_status()->imu_skipped);
+    printf("IMU: %lu records from PicoB (104 a second), %lu not taken in time (PicoB's own: picob report)\n",
+           (unsigned long)body_imu_received(), (unsigned long)body_imu_lost());
 }
 
 // The answer: how command n ended, where the robot is (x, y in m, yaw in rad);
@@ -194,13 +195,26 @@ static void run(const char *line, uint32_t n) {
         uint32_t n_message = wire_encode_map_cleared(message);
         link_pc_send_control(message, n_message);
         answer(n, WIRE_END_OK);
-    } else if (IS("config %7s %d", 2, word, &a) && (!strcmp(word, "pre_ms") || !strcmp(word, "post_ms"))) {
-        if (!within(a, 0, COMMAND_STILL_MAX_MS))
-            { refuse(n, line, WIRE_END_OUT_OF_RANGE, RANGE("config pre_ms / post_ms", 0, COMMAND_STILL_MAX_MS, "ms")); return; }
-        bool pre = !strcmp(word, "pre_ms");
-        move_set_still(pre ? a : move_pre_ms(), pre ? move_post_ms() : a);
-        printf("Config: still %d ms before each move, %d ms after (from the next move on)\n", move_pre_ms(), move_post_ms());
+    } else if (IS_WORD("get")) {
+        setting_list_t list;
+        list.settings = move_settings(&list.n);
+        char text[SETTING_TEXT_MAX];
+        for (int i = 0; setting_line(&list, 1, i, text, sizeof text); i++) printf("%s\n", text);
         answer(n, WIRE_END_OK);
+    } else if (!strncmp(line, "set ", 4)) {
+        setting_list_t list;
+        list.settings = move_settings(&list.n);
+        char text[SETTING_TEXT_MAX];
+        bool ok = setting_set(&list, 1, line + 4, text, sizeof text);
+        if (!ok) { refuse(n, line, WIRE_END_OUT_OF_RANGE, text); return; }
+        printf("Set: %s\n", text);
+        answer(n, WIRE_END_OK);
+    } else if (!strncmp(line, "picob ", 6)) {
+        if (!body_connected()) { refuse(n, line, WIRE_END_PICOB_LOST, "PicoB is not connected"); return; }
+        if (picob_waiting) { refuse(n, line, WIRE_END_REFUSED, "a picob command still waits for PicoB's answer"); return; }
+        if (!body_command(line + 6)) { refuse(n, line, WIRE_END_REFUSED, "PicoB's command is empty or too long"); return; }
+        picob_waiting = true; // answered when PicoB's DONE comes (picob_ended)
+        picob_n = n;
     } else if (IS("correct %d %d %d", 3, &a, &b, &c)) {
         if (!within(a, -COMMAND_CORRECT_MAX_MM, COMMAND_CORRECT_MAX_MM) || !within(b, -COMMAND_CORRECT_MAX_MM, COMMAND_CORRECT_MAX_MM))
             { refuse(n, line, WIRE_END_OUT_OF_RANGE, RANGE("correct's x and y: each", -COMMAND_CORRECT_MAX_MM, COMMAND_CORRECT_MAX_MM, "mm")); return; }
@@ -234,8 +248,8 @@ static void run(const char *line, uint32_t n) {
         print_status();
         answer(n, WIRE_END_OK);
     } else {
-        refuse(n, line, WIRE_END_REFUSED, "not a command (drive, rotate, goto, watch, snap, map, clear_map, config, "
-                                          "correct, mode, stop, status)");
+        refuse(n, line, WIRE_END_REFUSED, "not a command (drive, rotate, goto, watch, snap, map, clear_map, set, get, "
+                                          "correct, mode, stop, status, picob)");
     }
 #undef IS
 #undef IS_WORD
@@ -279,6 +293,17 @@ static void answer_ended(void) {
     }
 }
 
+// The picob command's answer, once PicoB's DONE has come (or didn't, in time).
+static void picob_ended(void) {
+    uint8_t lost = 0;
+    body_command_end_t end = body_command_ended(&lost);
+    if (!picob_waiting || end == BODY_COMMAND_WAITING || end == BODY_COMMAND_NONE) return;
+    picob_waiting = false;
+    if (lost) printf("PicoB: %u of its lines lost on the link\n", lost);
+    if (end == BODY_COMMAND_NO_ANSWER) printf("PicoB didn't answer in %d ms; the command may have run\n", LINK_COMMAND_TIMEOUT_US / 1000);
+    answer(picob_n, end == BODY_COMMAND_OK ? WIRE_END_OK : end == BODY_COMMAND_REFUSED ? WIRE_END_REFUSED : WIRE_END_PICOB_LOST);
+}
+
 void commands_status(wire_status_t *s) {
     const odometry_report_t *o = body_odometry();
     s->x_m = o->x_m;
@@ -290,6 +315,7 @@ void commands_status(wire_status_t *s) {
 
 void commands_update(void) {
     answer_ended();
+    picob_ended();
     bool usb = stdio_usb_connected(), wifi = link_pc_connected();
     // A new connection: the correction again, if there is one (a "corrected" lost with
     // the old connection would leave the PC filing what follows by the one before).

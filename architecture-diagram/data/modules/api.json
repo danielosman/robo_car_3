@@ -41,7 +41,7 @@
       {
         "name": "CommandQueue.submit",
         "kind": "function",
-        "code": "submit(commands: Command[], sender: Sender, onAnswer: Tell): Promise<void> {"
+        "code": "submit(commands: Command[], sender: Sender, onAnswer: Tell, started?: (c: Command) => void): Promise<void> {"
       },
       {
         "name": "CommandQueue.stop",

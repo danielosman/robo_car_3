@@ -1,11 +1,11 @@
 // The commands that go into the queue (doc/CLI_API_PLAN.md): the moves, given to
 // `robot steer` ("d50 r30 g120,40 w60"), and the other actions, each its own
-// command (snap, stop, clear_map, mode idle|manual, config pre_ms|post_ms <ms>,
-// report). A
-// command is a name and its values: numbers, or a word's index (mode idle/manual =
-// 0/1; config pre_ms/post_ms = 0/1, then the ms). Written in answers as typed
-// ("steer d50", "mode idle", "config pre_ms 300"), and to the robot long and
-// numbered ("drive 50 #17"). Each move is one move on the robot (picoA/app/move.h):
+// command (snap, stop, clear_map, mode idle|manual, report, get, set <name> <value>,
+// picob <text>). A command is a name and its values: numbers, or a word's index (mode
+// idle/manual = 0/1); set and picob carry text instead, which the robot checks (set:
+// PicoA's settings; picob: passed on to PicoB; doc/COMMUNICATION_PLAN.md). Written in
+// answers as typed ("steer d50", "mode idle", "set pre_ms 300"), and to the robot long
+// and numbered ("drive 50 #17"). Each move is one move on the robot (picoA/app/move.h):
 // "steer r30 d50" is two, each standing still before and after.
 //
 // steer's grammar: moves one after another, spaces optional; each a letter (d, r, g,
@@ -14,9 +14,9 @@
 import { LIMITS, SPEED } from "./firmware.ts";
 
 export type MoveName = "drive" | "rotate" | "goto" | "watch";
-export type CommandName = MoveName | "snap" | "stop" | "clear_map" | "mode" | "config" | "report";
-// auto: a snap the API added after a move (auto_snap).
-export interface Command { name: CommandName; values: number[]; auto?: boolean }
+export type CommandName = MoveName | "snap" | "stop" | "clear_map" | "mode" | "report" | "get" | "set" | "picob";
+// auto: a snap the API added after a move (auto_snap). text: set's and picob's.
+export interface Command { name: CommandName; values: number[]; text?: string; auto?: boolean }
 
 interface Range { min: number; max: number; unit: string }
 export interface MoveSpec { name: MoveName; letter: string; values: Range[]; does: string }
@@ -34,10 +34,14 @@ export const MOVES: readonly MoveSpec[] = [
   { name: "watch", letter: "w", values: [range("s", LIMITS.watchMaxS, LIMITS.watchMinS)],
     does: "For that many seconds, turn towards anything that moves." },
 ];
-// The other actions: their words, if they take one (config's then takes ms).
-export const ACTIONS: Record<Exclude<CommandName, MoveName>, readonly string[] | null> = {
-  snap: null, stop: null, clear_map: null, mode: ["idle", "manual"], config: ["pre_ms", "post_ms"], report: null,
+// The other actions: their words, if they take one; "text" for set and picob.
+export const ACTIONS: Record<Exclude<CommandName, MoveName>, readonly string[] | "text" | null> = {
+  snap: null, stop: null, clear_map: null, mode: ["idle", "manual"], report: null, get: null, set: "text", picob: "text",
 };
+// The commands whose answer is the robot's lines (the printout).
+export const PRINTS: ReadonlySet<CommandName> = new Set<CommandName>(["report", "get", "set", "picob"]);
+// A command's text to the robot is at most 46 characters (picoA/app/wire.h).
+const ROBOT_TEXT_MAX = 46;
 // The robot's word where it isn't the command's name: report asks it for its status printout.
 const ROBOT_WORD: Partial<Record<CommandName, string>> = { report: "status" };
 
@@ -80,30 +84,34 @@ export function parseSteer(text: string): Parsed {
 // null if name isn't one.
 export function parseAction(name: string, arg: string): Parsed | null {
   if (!Object.hasOwn(ACTIONS, name)) return null;
-  const n = name as keyof typeof ACTIONS, words = ACTIONS[n], a = arg.trim();
+  const n = name as keyof typeof ACTIONS, words = ACTIONS[n], a = arg.trim().replace(/\s+/g, " ");
   if (!words) return a ? { error: `${name} takes nothing` } : { commands: [{ name: n, values: [] }] };
-  if (n === "config") {
-    const m = /^(pre_ms|post_ms)\s+(\d+)$/.exec(a);
-    if (!m || Number(m[2]) > LIMITS.stillMaxMs) return { error: `config takes pre_ms or post_ms and 0 to ${LIMITS.stillMaxMs} (ms)` };
-    return { commands: [{ name: n, values: [words.indexOf(m[1]), Number(m[2])] }] };
+  if (words === "text") {
+    if (n === "set" && !/^\w+ -?\d+(\.\d+)?$/.test(a)) return { error: "set takes a name and a number (robot get lists them)" };
+    if (!a) return { error: "picob takes PicoB's command (robot picob --help)" };
+    if (!/^[\x20-\x7e]+$/.test(a) || `${n} ${a}`.length > ROBOT_TEXT_MAX)
+      return { error: `${name} takes printable text, at most ${ROBOT_TEXT_MAX - n.length - 1} characters` };
+    return { commands: [{ name: n, values: [], text: a }] };
   }
   const index = /^[01]$/.test(a) ? Number(a) : words.indexOf(a);
   return index < 0 ? { error: `${name} takes ${words.join(" or ")}` } : { commands: [{ name: n, values: [index] }] };
 }
 
-// As typed: "steer d50", "steer g120,40", "snap", "mode idle", "config pre_ms 300".
+// As typed: "steer d50", "steer g120,40", "snap", "mode idle", "set pre_ms 300".
 export function commandText(c: Command): string {
   if (isMoveName(c.name)) return `steer ${MOVE.get(c.name)!.letter}${c.values.join(",")}`;
+  if (c.text !== undefined) return `${c.name} ${c.text}`;
   const words = ACTIONS[c.name];
-  return words ? [c.name, words[c.values[0]], ...c.values.slice(1).map(String)].join(" ") : c.name;
+  return Array.isArray(words) ? [c.name, words[c.values[0]], ...c.values.slice(1).map(String)].join(" ") : c.name;
 }
 
 // To the robot, in a command message with its number: "drive 50", "goto 120 40",
-// "mode idle", "config pre_ms 300", "snap". The robot's words are the command names
-// (picoA/app/commands.h), but for report (ROBOT_WORD).
+// "mode idle", "set pre_ms 300", "picob report", "snap". The robot's words are the
+// command names (picoA/app/commands.h), but for report (ROBOT_WORD).
 export function robotText(c: Command): string {
+  if (c.text !== undefined) return `${c.name} ${c.text}`;
   const words = isMoveName(c.name) ? null : ACTIONS[c.name];
-  const values = words ? [words[c.values[0]], ...c.values.slice(1).map(String)] : c.values.map(String);
+  const values = Array.isArray(words) ? [words[c.values[0]], ...c.values.slice(1).map(String)] : c.values.map(String);
   return [ROBOT_WORD[c.name] ?? c.name, ...values].join(" ");
 }
 

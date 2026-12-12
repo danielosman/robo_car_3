@@ -2,8 +2,9 @@
 // (each with its number), answer messages out (how it ended, the pose, how far a
 // move went, a go to's goal, a snapshot's number), "map cleared" when clear_map
 // runs, a command refused with its reason (not a command, out of range, busy), the safety stops named, the commands waiting for the
-// greeting after a server connects, a line typed on USB still taken, config pre_ms
-// and post_ms (the moves' still times; out of range refused), and the status the PC
+// greeting after a server connects, a line typed on USB still taken, set and get
+// (the moves' still times; out of range refused), picob (passed on, answered when
+// PicoB has, one at a time), and the status the PC
 // gets (pose, mode, the running move; no peaks since step 4c); correct: the pose
 // corrected, "corrected" sent before the answer, refused during a move or out of range;
 // a go to's range counts from where the robot is, not from where it was switched on;
@@ -20,6 +21,7 @@
 #include "../wire.c"
 #include "../mode.c"
 #include "../commands.c"
+#include "../../../common/setting.c"
 
 // --- link_pc.h: the PC's side ---
 static bool connected;
@@ -67,11 +69,24 @@ static wire_answer_t answer_sent(int i) {
 
 // --- body ---
 static odometry_report_t odometry = {.x_m = 0.43f, .y_m = -0.04f, .yaw_rad = 0.5f};
-static status_report_t body_st;
 static bool motors;
 bool body_connected(void) { return true; }
 const odometry_report_t *body_odometry(void) { return &odometry; }
-const status_report_t *body_status(void) { return &body_st; }
+// PicoB's commands: the text passed on; the test ends it.
+static char picob_text[LINK_MAX_BODY];
+static body_command_end_t picob_end = BODY_COMMAND_NONE;
+static uint8_t picob_lost;
+bool body_command(const char *text) {
+    if (picob_end == BODY_COMMAND_WAITING || !*text) return false;
+    snprintf(picob_text, sizeof picob_text, "%s", text);
+    picob_end = BODY_COMMAND_WAITING;
+    return true;
+}
+body_command_end_t body_command_ended(uint8_t *lost) {
+    body_command_end_t e = picob_end;
+    if (e != BODY_COMMAND_WAITING) { *lost = picob_lost; picob_end = BODY_COMMAND_NONE; }
+    return e;
+}
 void body_motors(bool on) { motors = on; }
 uint32_t body_imu_received(void) { return 0; }
 static float corrected_to[3];
@@ -86,7 +101,8 @@ static float started_value;
 static char started[8];
 static move_record_t last_end;
 static const char *running = "";
-static int pre = 200, post = 200, stops;
+static float pre = 200, post = 200;
+static int stops;
 static void start(const char *what, float v, uint32_t n) { snprintf(started, sizeof started, "%s", what); started_value = v; started_n = n; }
 void behaviour_drive(float m, uint32_t n) { start("drive", m, n); }
 void behaviour_rotate(float rad, uint32_t n) { start("rotate", rad, n); }
@@ -108,9 +124,10 @@ bool move_next_ended(move_record_t *r) {
 }
 uint8_t move_wire_end(const move_record_t *r) { (void)r; return (uint8_t)taken_end; }
 const char *move_running(void) { return running; }
-bool move_set_still(int pre_ms, int post_ms) { pre = pre_ms; post = post_ms; return true; }
-int move_pre_ms(void) { return pre; }
-int move_post_ms(void) { return post; }
+static const setting_t still_settings[] = {{"pre_ms", &pre, 0, 2000, true, "ms"}, {"post_ms", &post, 0, 2000, true, "ms"}};
+const setting_t *move_settings(int *n) { *n = 2; return still_settings; }
+int move_pre_ms(void) { return (int)pre; }
+int move_post_ms(void) { return (int)post; }
 
 // --- the rest ---
 char __end__, __HeapLimit; // the linker's, for "RAM free"
@@ -231,21 +248,54 @@ int main(void) {
     loop(1);
     assert(answer_sent(1).n == 6 && answer_sent(1).end == WIRE_END_REFUSED);
     assert(answer_sent(2).n == 7 && answer_sent(2).end == WIRE_END_OUT_OF_RANGE);
-    // config, mode, stop, status: answered at once. recording is gone (refused).
-    pc_sends(8, "config pre_ms 500");
+    // set, get, mode, stop, status: answered at once. config and recording are gone (refused).
+    pc_sends(8, "set pre_ms 500");
     pc_sends(9, "mode idle");
     pc_sends(10, "status");
-    pc_sends(11, "config post_ms 0");
-    pc_sends(12, "config post_ms 2001");
-    pc_sends(13, "config wait_ms 10");
+    pc_sends(11, "set post_ms 0");
+    pc_sends(12, "set post_ms 2001");
+    pc_sends(13, "set wait_ms 10");
     pc_sends(14, "recording on");
+    pc_sends(15, "config pre_ms 300");
+    pc_sends(16, "get");
     loop(1);
-    assert(pre == 500 && post == 0 && mode_get() == MODE_IDLE && stops == 1 && out_n == 10);
+    assert(pre == 500 && post == 0 && mode_get() == MODE_IDLE && stops == 1 && out_n == 12);
     assert(answer_sent(3).n == 8 && answer_sent(3).end == WIRE_END_OK && answer_sent(5).n == 10 && answer_sent(5).end == WIRE_END_OK);
     assert(answer_sent(6).n == 11 && answer_sent(6).end == WIRE_END_OK);
-    assert(answer_sent(7).end == WIRE_END_OUT_OF_RANGE && answer_sent(8).end == WIRE_END_REFUSED &&
-           answer_sent(9).end == WIRE_END_REFUSED);
-    printf("ok: a snapshot answered once it has gone; refused; config pre_ms / post_ms; the others at once\n");
+    assert(answer_sent(7).end == WIRE_END_OUT_OF_RANGE && answer_sent(8).end == WIRE_END_OUT_OF_RANGE &&
+           answer_sent(9).end == WIRE_END_REFUSED && answer_sent(10).end == WIRE_END_REFUSED);
+    assert(answer_sent(11).n == 16 && answer_sent(11).end == WIRE_END_OK);
+    printf("ok: a snapshot answered once it has gone; refused; set and get; the others at once\n");
+
+    // picob: passed on as it is, answered once PicoB has (ok, refused, no answer: picob_lost);
+    // another while one waits is refused.
+    out_n = 0;
+    pc_sends(20, "picob set tilt_time_s 0.5");
+    pc_sends(21, "picob report");
+    loop(1);
+    assert(!strcmp(picob_text, "set tilt_time_s 0.5") && out_n == 1 && answer_sent(0).n == 21 &&
+           answer_sent(0).end == WIRE_END_REFUSED);
+    loop(10);
+    assert(out_n == 1); // still waits
+    picob_end = BODY_COMMAND_OK;
+    loop(1);
+    assert(out_n == 2 && answer_sent(1).n == 20 && answer_sent(1).end == WIRE_END_OK);
+    pc_sends(22, "picob nonsense");
+    loop(1);
+    picob_end = BODY_COMMAND_REFUSED;
+    picob_lost = 2;
+    loop(1);
+    assert(out_n == 3 && answer_sent(2).n == 22 && answer_sent(2).end == WIRE_END_REFUSED);
+    picob_lost = 0;
+    pc_sends(23, "picob report");
+    loop(1);
+    picob_end = BODY_COMMAND_NO_ANSWER;
+    loop(1);
+    assert(out_n == 4 && answer_sent(3).n == 23 && answer_sent(3).end == WIRE_END_PICOB_LOST);
+    pc_sends(24, "picob ");
+    loop(1);
+    assert(out_n == 5 && answer_sent(4).end == WIRE_END_REFUSED);
+    printf("ok: picob passed on, answered when PicoB has (ok, refused, no answer), one at a time\n");
 
     // correct: mm and 0.01°; "corrected" first, then the answer; refused out of range or during a move.
     out_n = 0;

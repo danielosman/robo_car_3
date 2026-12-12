@@ -108,6 +108,26 @@
         "name": "odometry_imu_skipped",
         "kind": "function",
         "code": "uint32_t odometry_imu_skipped("
+      },
+      {
+        "name": "odometry_tilt_watch_t",
+        "kind": "type",
+        "code": "} odometry_tilt_watch_t;"
+      },
+      {
+        "name": "odometry_tilt_watch_reset",
+        "kind": "function",
+        "code": "void odometry_tilt_watch_reset("
+      },
+      {
+        "name": "odometry_tilt_watch",
+        "kind": "function",
+        "code": "const odometry_tilt_watch_t *odometry_tilt_watch("
+      },
+      {
+        "name": "odometry_settings",
+        "kind": "function",
+        "code": "const setting_t *odometry_settings("
       }
     ]
   },
@@ -151,6 +171,11 @@
         "name": "drive_fault",
         "kind": "function",
         "code": "drive_fault_t drive_fault("
+      },
+      {
+        "name": "drive_settings",
+        "kind": "function",
+        "code": "const setting_t *drive_settings("
       }
     ]
   },
@@ -174,6 +199,24 @@
         "name": "brain_log",
         "kind": "function",
         "code": "void brain_log("
+      }
+    ]
+  },
+  {
+    "id": "picoB.console",
+    "name": "console",
+    "origin": "picoB",
+    "path": "picoB/app/console.h",
+    "members": [
+      {
+        "name": "console_run",
+        "kind": "function",
+        "code": "bool console_run("
+      },
+      {
+        "name": "console_print_tilt_watch",
+        "kind": "function",
+        "code": "void console_print_tilt_watch("
       }
     ]
   }

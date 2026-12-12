@@ -49,14 +49,19 @@
         "code": "} hello_message_t;"
       },
       {
-        "name": "motors_message_t",
+        "name": "control_message_t",
         "kind": "type",
-        "code": "} motors_message_t;"
+        "code": "} control_message_t;"
       },
       {
-        "name": "drive_message_t",
+        "name": "command_message_t",
         "kind": "type",
-        "code": "} drive_message_t;"
+        "code": "} command_message_t;"
+      },
+      {
+        "name": "done_message_t",
+        "kind": "type",
+        "code": "} done_message_t;"
       },
       {
         "name": "stop_reason_text",
@@ -74,11 +79,34 @@
         "kind": "type",
         "code": "} imu_record_t;",
         "bytes": 16
+      }
+    ]
+  },
+  {
+    "id": "common.setting",
+    "name": "setting",
+    "origin": "common",
+    "path": "common/setting.h",
+    "members": [
+      {
+        "name": "setting_t",
+        "kind": "type",
+        "code": "} setting_t;"
       },
       {
-        "name": "status_report_t",
-        "kind": "type",
-        "code": "} status_report_t;"
+        "name": "setting_line",
+        "kind": "function",
+        "code": "bool setting_line("
+      },
+      {
+        "name": "setting_set",
+        "kind": "function",
+        "code": "bool setting_set("
+      },
+      {
+        "name": "setting_changed",
+        "kind": "function",
+        "code": "bool setting_changed("
       }
     ]
   }

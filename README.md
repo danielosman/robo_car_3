@@ -71,7 +71,8 @@ http://127.0.0.1:8081/, which share one queue and one log. Start the server
 ./robot status; ./robot map; ./robot camera
 ./robot frames <boot> 3       # move 3's ToF frames, from the database (--json for a program)
 ./robot imu <boot> 3          # move 3's imu records (the IMU's raw counts, 104 a second)
-./robot config pre_ms 300     # stand still 300 ms before each move (post_ms: after; 200 each)
+./robot set pre_ms 300        # stand still 300 ms before each move (post_ms: after; 200 each); robot get
+./robot picob report          # PicoB's own numbers (the tilt watch); picob get, picob set <name> <value>
 ./robot stop
 ```
 
@@ -238,7 +239,7 @@ the page open:
 new database `pc/robot/recordings/robot2.duckdb`; `robot.duckdb` isn't touched). Restart
 the server first. Robot on the floor, a room around it, the page open:
 1. `robot status`: note `"boot"`. The USB printout of `status` (or the log after
-   `robot status`) ends with `Moves: 0 ended; still 200 ms before and 200 ms after each (config pre_ms, post_ms)`.
+   `robot status`) ends with `Moves: 0 ended; still 200 ms before and 200 ms after each (set pre_ms, post_ms)`.
 2. `robot steer r90`: answered ok as before; the log shows `Rotate 1: N ToF frames
    sent, 0 dropped` with N about 10 a second of the move (a 90° turn ~3-4 s: ~35).
    The turn starts ~0.2 s after the motors come on, and stops ~0.2 s before they go
@@ -249,8 +250,8 @@ the server first. Robot on the floor, a room around it, the page open:
    dropped (0), then each frame's pose (yaw growing) and its 8 × 8 distances; the
    bottom rows ~27 / 37 / 61 cm before the turn. `robot frames <boot> 4 --json |
    head -c 400`: the same as JSON. Paste the first 20 lines of each.
-5. `robot config pre_ms 1000`, `robot steer r30`: it stands a full second before
-   turning; `robot config` shows `"pre_ms": 1000`. `robot config pre_ms 200` again.
+5. `robot set pre_ms 1000`, `robot steer r30`: it stands a full second before
+   turning; `robot get` shows `pre_ms 1000 ms (0-2000)`. `robot set pre_ms 200` again.
 6. The page: live as before (pose, snapshots after each move, the ToF grid with `~`
    for less sure and `>254` for beyond 2.54 m); `robot tof` shows `kind` and `sigma`,
    no `distance_2`. Stop the server and start it again with the robot on: `robot

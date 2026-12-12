@@ -1,6 +1,6 @@
 // Host test for picoB/app/odometry.c: straight driving, turning in place, gyro
-// bias while standing still, and tilt, from simulated IMU samples and encoder
-// counts at the IMU's 416 Hz; the imu records (4 samples averaged: rounding, sign,
+// bias while standing still, and tilt (a hard shake, clipped at 2 g, is no tilt),
+// from simulated IMU samples and encoder counts at the IMU's 416 Hz; the imu records (4 samples averaged: rounding, sign,
 // the int16 limits, every axis its own; 104 a second, stamped with the middle of
 // their samples, across the clock's wrap; raw counts; a skipped sample starts a new
 // record; the newest 8 kept, the lost counted);
@@ -161,6 +161,66 @@ static void test_imu_records(void) {
     printf("imu records: the newest %d kept until taken\n", ODOMETRY_IMU_KEPT);
 }
 
+// A turn in place that shakes the robot hard (doc/WATCH_LIST.md, "A turn stops with
+// tilted too far"): the up-down acceleration swings 1 ± 1.5 g at 25 Hz, clipped at the
+// accelerometer's ±2 g, the roll rate ±45 °/s, with a small sideways offset (0.05 g, the
+// robot standing 3° to one side). When the up-down reading nears or crosses zero the
+// offset alone is a big angle, always the same way; trusted, it pulls the tilt past
+// 15°. The tilt must stay where the robot is: about 3°. The tilt watch counts what
+// happened; the gravity band is a setting, and set wide it gives the old tilt back.
+static float shake(void) {
+    const odometry_t *o = odometry_get();
+    fake_imu.ax = fake_imu.ay = 0, fake_imu.az = 1;
+    simulate(3, 0, 0, 0);
+    odometry_tilt_watch_reset();
+    float max_deg = 0;
+    for (int i = 0; i < (int)(5 * RATE_HZ); i++) {
+        float phase = 2 * PI_F * 25 * (float)i / RATE_HZ;
+        float up_g = fminf(fmaxf(1 + 1.5f * sinf(phase), -2), 2);
+        // The IMU is mounted turned 180° about z: the robot's y is the sensor's -y.
+        fake_imu.ay = -0.05f, fake_imu.az = up_g, fake_imu.gx = -45 * cosf(phase);
+        fake_imu_counts.acceleration[2] = up_g >= 2 ? INT16_MAX : (int16_t)(up_g * 16384);
+        simulate(1 / RATE_HZ, 0, 0, 0);
+        max_deg = fmaxf(max_deg, fmaxf(fabsf(DEG(o->roll_rad)), fabsf(DEG(o->pitch_rad))));
+    }
+    fake_imu_counts.acceleration[2] = 0;
+    return max_deg;
+}
+
+static float *setting(const char *name) {
+    int n;
+    const setting_t *s = odometry_settings(&n);
+    for (int i = 0; i < n; i++) if (!strcmp(s[i].name, name)) return s[i].value;
+    assert(0);
+    return NULL;
+}
+
+static void test_shake(void) {
+    const odometry_t *o = odometry_get();
+    float max_deg = shake();
+    const odometry_tilt_watch_t *w = odometry_tilt_watch();
+    printf("shaking turn (1 +- 1.5 g clipped at 2 g, 0.05 g sideways): tilt at most %.1f deg; "
+           "%lu of %lu samples not gravity, %lu clipped, length %.2f-%.2f g\n", (double)max_deg,
+           (unsigned long)w->not_gravity, (unsigned long)w->samples, (unsigned long)w->acceleration_clipped,
+           (double)w->min_g, (double)w->max_g);
+    assert(max_deg < 5);
+    assert(w->samples == (uint32_t)(5 * RATE_HZ) && w->not_gravity > w->samples / 2 && w->not_gravity < w->samples);
+    assert(w->acceleration_clipped > 0 && w->gyro_clipped == 0 && w->min_g < 0.1f && w->max_g > 1.99f);
+    assert(fabsf(DEG(w->max_roll_rad) - max_deg) < 1e-3f);
+    // Every sample taken as gravity (the band set wide): the old tilt, far past 15°.
+    *setting("gravity_min_g") = 0, *setting("gravity_max_g") = 4;
+    float wide_deg = shake();
+    printf("...with every sample taken as gravity (set gravity_min_g 0, gravity_max_g 4): %.1f deg\n", (double)wide_deg);
+    assert(wide_deg > 30 && odometry_tilt_watch()->not_gravity == 0);
+    *setting("gravity_min_g") = 0.85f, *setting("gravity_max_g") = 1.15f;
+    // Still again: the tilt is the 3° the offset says, from gravity, as before.
+    fake_imu.az = 1, fake_imu.gx = 0;
+    simulate(5, 0, 0, 0);
+    assert(fabsf(DEG(o->roll_rad) - DEG(atan2f(0.05f, 1))) < 0.1f);
+    fake_imu.ay = 0;
+    simulate(3, 0, 0, 0);
+}
+
 int main(void) {
     const odometry_t *o = odometry_get();
     fake_now_us = FAKE_CLOCK_START_US + 1000000;
@@ -247,6 +307,7 @@ int main(void) {
     simulate(3, 0, 0, 0);
     assert(fabsf(DEG(o->roll_rad) - 5) < 0.1f && fabsf(DEG(o->pitch_rad)) < 0.1f);
     printf("tilt: nose up -> pitch +, left side up -> roll +\n");
+    test_shake();
 
     test_imu_records();
 

@@ -1,11 +1,12 @@
 #pragma once
 // PicoA (the brain) as PicoB sees it: the link protocol from PicoB's side.
 // Answers PicoA's greeting and keeps the motors off until the protocol versions
-// match; applies MOTORS and DRIVE to `drive`; reports odometry and status on
-// time, and each imu record as odometry makes it (from the start). Safety stops:
-// switches the motors off by itself when DRIVE commands stop arriving or `drive`
-// reports a fault, and keeps them off until PicoA asks again with a new MOTORS
-// request. Each stop is reported once, as a log line.
+// match; applies CONTROL to `drive`; reports odometry on time, and each imu record
+// as odometry makes it (from the start); runs PicoB's commands (console.h) and ends
+// each with DONE. Safety stops: switches the motors off by itself when CONTROL stops
+// arriving or `drive` reports a fault, and keeps them off until PicoA asks again with
+// a new request. Each stop is reported once, as a log line (a tilt stop with the tilt
+// watch).
 #include <stdbool.h>
 
 void brain_init(bool imu_ok);  // starts the link; without an IMU the motors stay off

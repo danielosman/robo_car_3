@@ -27,13 +27,11 @@
 
 // --- body.h, pose.h ---
 static odometry_report_t odometry = {.x_m = 1.25f, .y_m = -0.5f, .yaw_rad = 0.75f, .pitch_rad = -0.01f, .stationary = true};
-static status_report_t status;
 bool body_connected(void) { return true; }
 const odometry_report_t *body_odometry(void) { return &odometry; }
 uint32_t body_odometry_time_us(void) { return 4242; }
 uint32_t body_odometry_count(void) { return 0; }
 bool body_odometry_get(uint32_t n, odometry_report_t *r, uint32_t *t_us) { (void)n; (void)r; (void)t_us; return false; }
-const status_report_t *body_status(void) { return &status; }
 
 // --- the sensors ---
 static posed_frame_t tof_frame; // as main.c stamps it

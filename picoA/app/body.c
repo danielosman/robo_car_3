@@ -6,8 +6,8 @@
 #include "body.h"
 #include "correction.h"
 
-#define DRIVE_PERIOD_US   (LINK_DRIVE_TIMEOUT_US / 5) // a lost DRIVE or two doesn't stop the robot
-#define MOTORS_RETRY_US   200000
+_Static_assert(LINK_CONTROL_PERIOD_US * 4 < LINK_DRIVE_TIMEOUT_US, "a lost CONTROL or two doesn't stop the robot");
+_Static_assert(sizeof(command_message_t) == LINK_MAX_BODY, "a command's text fills a message's body");
 #define REPORT_TIMEOUT_US (10 * LINK_ODOMETRY_PERIOD_US)
 // Clock offset (PicoA - PicoB): the smallest arrival delay over the last few
 // seconds is the one with no waiting in buffers or loops. Blocks of 1 s, so the
@@ -20,17 +20,16 @@
 #define ODOMETRY_WIRE_US      ((uint32_t)((sizeof(odometry_report_t) + 6) * 10 * 1000000ull / LINK_BAUD))
 
 static bool greeted;
-static bool motors_wanted;
-static uint8_t motors_request; // numbers our MOTORS requests; PicoB echoes the last one it acted on
-static drive_message_t drive;
+static control_message_t control; // what we want, repeated; request numbers each switch, PicoB echoes the last it acted on
 static odometry_report_t odometry;
 static struct { odometry_report_t report; uint32_t t_us; } kept[BODY_ODOMETRY_KEPT]; // report n at n % BODY_ODOMETRY_KEPT
 static uint32_t odometry_count;
 static planar_t correction; // the PC's, applied to every report as it arrives (body_correct)
-static status_report_t status;
+// The PicoB command waiting for its DONE (body_command()).
+static struct { bool waiting; uint8_t id; uint8_t lines; absolute_time_t deadline; body_command_end_t end; uint8_t lost; } command;
 static imu_record_t imu[BODY_IMU_KEPT]; // record n at n % BODY_IMU_KEPT
 static uint32_t imu_kept, imu_taken, imu_lost;
-static absolute_time_t last_report, next_drive, next_motors, next_hello;
+static absolute_time_t last_report, next_control, next_hello;
 static uint32_t block_min[OFFSET_BLOCKS], block_start_us, offset_us;
 static int blocks_full;    // completed blocks in block_min, up to OFFSET_BLOCKS
 static bool clock_known;
@@ -80,10 +79,15 @@ static void send_hello(bool is_reply) {
     link_send(MESSAGE_HELLO, &h, sizeof h);
 }
 
-static void send_motors(void) {
-    motors_message_t m = {.on = motors_wanted, .request = motors_request};
-    link_send(MESSAGE_MOTORS, &m, sizeof m);
-    next_motors = make_timeout_time_us(MOTORS_RETRY_US);
+static void send_control(void) {
+    link_send(MESSAGE_CONTROL, &control, sizeof control);
+    next_control = make_timeout_time_us(LINK_CONTROL_PERIOD_US);
+}
+
+static void command_ended(body_command_end_t end, uint8_t lost) {
+    command.waiting = false;
+    command.end = end;
+    command.lost = lost;
 }
 
 static void on_hello(const hello_message_t *h) {
@@ -114,8 +118,11 @@ static void on_message(const link_message_t *m) {
             kept[odometry_count % BODY_ODOMETRY_KEPT].t_us = body_odometry_time_us();
         }
         break;
-    case MESSAGE_STATUS:
-        if (m->len == sizeof status) memcpy(&status, m->body, sizeof status);
+    case MESSAGE_DONE:
+        if (m->len == sizeof(done_message_t) && command.waiting && ((const done_message_t *)m->body)->id == command.id) {
+            const done_message_t *d = (const done_message_t *)m->body;
+            command_ended(d->ok ? BODY_COMMAND_OK : BODY_COMMAND_REFUSED, d->lines > command.lines ? (uint8_t)(d->lines - command.lines) : 0);
+        }
         break;
     case MESSAGE_IMU:
         // Kept only once PicoB has greeted us with our version and its clock is known
@@ -132,6 +139,7 @@ static void on_message(const link_message_t *m) {
         break;
     case MESSAGE_LOG:
         printf("B: %.*s\n", m->len, (const char *)m->body);
+        if (command.waiting) command.lines++;
         break;
     default:
         break;
@@ -141,7 +149,7 @@ static void on_message(const link_message_t *m) {
 void body_init(void) {
     link_init();
     last_report = nil_time;
-    next_drive = next_motors = next_hello = get_absolute_time();
+    next_control = next_hello = get_absolute_time();
 }
 
 void body_update(void) {
@@ -155,21 +163,18 @@ void body_update(void) {
         }
         return;
     }
-    if (time_reached(next_drive)) {
-        next_drive = make_timeout_time_us(DRIVE_PERIOD_US);
-        link_send(MESSAGE_DRIVE, &drive, sizeof drive);
+    // PicoB acted on our last request, then switched the motors off by itself (its
+    // LOG says why): respect that, and say so in every CONTROL from now on (same
+    // request, motors off), so a PicoB that restarts doesn't switch them on again.
+    // Switching them on again is a decision for whoever called body_motors().
+    bool acted_on = odometry.motors_request == control.request;
+    if (control.motors_on && acted_on && !odometry.motors_on && odometry.stop_reason != STOP_NONE) {
+        control.motors_on = false;
+        control.v_mps = control.w_radps = 0;
     }
-    // PicoB acted on our last request, then switched the motors off by itself
-    // (its LOG says why): respect that. Switching them on again is a decision for
-    // whoever called body_motors().
-    bool acted_on = odometry.motors_request == motors_request;
-    if (motors_wanted && acted_on && !odometry.motors_on && odometry.stop_reason != STOP_NONE) {
-        motors_wanted = false;
-        memset(&drive, 0, sizeof drive);
-    }
-    // Covers a lost MOTORS message and PicoB restarting (it then echoes 0): say
-    // it again until PicoB has acted on it. PicoB ignores repeats it has seen.
-    if (body_connected() && !acted_on && time_reached(next_motors)) send_motors();
+    // The repeats are the retry: a lost CONTROL, or PicoB restarting (it then echoes 0).
+    if (time_reached(next_control)) send_control();
+    if (command.waiting && time_reached(command.deadline)) command_ended(BODY_COMMAND_NO_ANSWER, 0);
 }
 
 bool body_connected(void) {
@@ -203,7 +208,28 @@ void body_correction(float *x_m, float *y_m, float *yaw_rad) {
     *yaw_rad = correction.yaw_rad;
 }
 
-const status_report_t *body_status(void) { return &status; }
+bool body_command(const char *text) {
+    size_t len = strlen(text);
+    if (!body_connected() || command.waiting || len == 0 || len > LINK_COMMAND_TEXT_MAX) return false;
+    command_message_t c;
+    c.id = ++command.id;
+    memcpy(c.text, text, len);
+    command.waiting = true;
+    command.lines = 0;
+    command.end = BODY_COMMAND_WAITING;
+    command.deadline = make_timeout_time_us(LINK_COMMAND_TIMEOUT_US);
+    link_send(MESSAGE_COMMAND, &c, 1 + len);
+    return true;
+}
+
+body_command_end_t body_command_ended(uint8_t *lines_lost) {
+    body_command_end_t end = command.end;
+    if (end != BODY_COMMAND_WAITING) {
+        *lines_lost = command.lost;
+        command.end = BODY_COMMAND_NONE;
+    }
+    return end;
+}
 
 bool body_imu_take(imu_record_t *r) {
     if (imu_taken == imu_kept) return false;
@@ -215,13 +241,13 @@ uint32_t body_imu_received(void) { return imu_kept; }
 uint32_t body_imu_lost(void) { return imu_lost; }
 
 void body_motors(bool on) {
-    motors_wanted = on;
-    if (++motors_request == 0) motors_request = 1; // 0 is PicoB's "none yet"
-    if (!on) memset(&drive, 0, sizeof drive);
-    if (greeted) send_motors();
+    control.motors_on = on;
+    if (++control.request == 0) control.request = 1; // 0 is PicoB's "none yet"
+    if (!on) control.v_mps = control.w_radps = 0;
+    if (greeted) send_control(); // at once: switching mustn't wait for the next repeat
 }
 
 void body_drive(float v_mps, float w_radps) {
-    drive.v_mps = v_mps;
-    drive.w_radps = w_radps;
+    control.v_mps = v_mps;
+    control.w_radps = w_radps;
 }

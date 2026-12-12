@@ -9,7 +9,7 @@ import type { Runner } from "./runner.ts";
 import type { MapWindow, Pose } from "../link.ts";
 
 type Tell = (a: Answer) => void;
-interface Job { command: Command; sender: Sender; tell: Tell; settle: () => void }
+interface Job { command: Command; sender: Sender; tell: Tell; settle: () => void; started?: (c: Command) => void }
 export interface QueueState { running: string | null; waiting: string[] }
 
 export class CommandQueue {
@@ -23,10 +23,11 @@ export class CommandQueue {
     this.everyone = everyone;
   }
 
-  // Queues the commands; resolves once each has been answered.
-  submit(commands: Command[], sender: Sender, onAnswer: Tell): Promise<void> {
+  // Queues the commands; resolves once each has been answered. started: each as it goes
+  // to the robot (before its answer; not for one dropped).
+  submit(commands: Command[], sender: Sender, onAnswer: Tell, started?: (c: Command) => void): Promise<void> {
     const tell = this.teller(sender, onAnswer);
-    const settled = commands.map(command => new Promise<void>(settle => this.jobs.push({ command, sender, tell, settle })));
+    const settled = commands.map(command => new Promise<void>(settle => this.jobs.push({ command, sender, tell, settle, started })));
     void this.work();
     return Promise.all(settled).then(() => {});
   }
@@ -55,6 +56,7 @@ export class CommandQueue {
     let ended: string | null = null; // a move that didn't end ok: after its snap, the rest goes
     for (let job; (job = this.jobs.shift());) {
       this.running = job;
+      job.started?.(job.command);
       const answer: Answer = { command: commandText(job.command), ...(await this.runner.run(job.command)) };
       this.running = null;
       job.tell(answer);

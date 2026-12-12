@@ -73,11 +73,12 @@ server's commands, and their answers). `loop_statistics` times every stage. Core
   (averaged; both motors of a side get the same power). The turn rate is trimmed
   with the gyro, so turns are accurate despite skid steering. Commands are limited
   and ramped against wheel slip. Faults: a wheel not following its side's target
-  for 1 s, or pitch or roll beyond 15°.
+  for 1 s, or pitch or roll beyond 15° for 0.3 s (a lift or a fall; a shake is shorter).
 - **`odometry`**: the IMU's axes turned into the robot's by the mounting
   (`common/mounting.json`, given to `odometry_init()`); heading from the gyro, distance from the encoders (each side the
   mean of front and rear), tilt from a complementary filter (gyro short-term,
-  gravity long-term). Detects standing still; while still the heading is frozen
+  gravity long-term; gravity only from samples whose length is 0.85-1.15 g, so a
+  shake, clipped at the accelerometer's ±2 g, doesn't read as a tilt). Detects standing still; while still the heading is frozen
   and the gyro bias is measured again, so standing costs no drift. **The imu
   records:** each 4 of the IMU's samples (416 a second) averaged into one
   `imu_record_t` (104 a second; `odometry_imu_take()`, the newest 8 kept): acceleration and gyro
@@ -88,13 +89,25 @@ server's commands, and their answers). `loop_statistics` times every stage. Core
   samples are always consecutive: a sample skipped (more than 1.5 sample times since
   the one before) drops the partial record and starts a new one, so the skip shows
   as a gap. Records not taken in time and partial records dropped after a skipped
-  sample are counted (`odometry_imu_lost()`, `odometry_imu_skipped()`, in STATUS; PicoA's
-  `status` prints both). Training
+  sample are counted (`odometry_imu_lost()`, `odometry_imu_skipped()`; `robot picob report`). Training
   data for the PC; odometry itself uses the float samples.
 - **`brain`**: PicoA as PicoB sees it. Answers PicoA's greeting, keeps the motors
-  off until the protocol versions match, applies MOTORS and DRIVE, sends ODOMETRY
-  (50 Hz), each imu record as it is made (`MESSAGE_IMU`, once greeted) and status (2 Hz). **Safety stops:** no DRIVE for 250 ms, or a fault from
-  `drive`, switch the motors off until PicoA asks for them again.
+  off until the protocol versions match, applies CONTROL (a new request switches the
+  motors, then the speed is taken), sends ODOMETRY (50 Hz) and each imu record as it
+  is made (`MESSAGE_IMU`), runs PicoB's commands (`console`) and ends each with DONE.
+  **Safety stops:** no CONTROL for 250 ms, or a fault from `drive`, switch the motors
+  off until PicoA asks for them again; each is reported once (a tilt stop with the
+  tilt watch).
+- **`console`**: PicoB's commands, as text from PicoA (`robot picob <text>`): `report`
+  (the gyro bias, imu records lost and skipped, whether the settings are their
+  power-up values, the tilt watch since the motors went on), `get`, `set <name>
+  <value>`. Answers as log lines. A new command needs only PicoB's firmware.
+- **Settings** (`common/setting.h`): odometry's `tilt_tau_s`, `gravity_min_g`,
+  `gravity_max_g`; drive's `tilt_max_deg`, `tilt_time_s`. Back to their power-up values
+  on every start.
+- **The tilt watch** (odometry): since the motors last went on, the samples, those
+  outside the gravity band, those clipped (acceleration, gyro), the accelerometer's
+  length, the largest pitch and roll. Sent only when asked (`report`) or on a tilt stop.
 - **Drivers:** `imu` (ISM330DHCX on SPI0, 416 Hz; `imu_read()` gives the sample in g
   and °/s, the gyro's power-up bias taken out, and the same reading as raw counts), `motor` (two TB6612FNG, 20 kHz
   PWM), `encoder` (quadrature counted by PIO, 8344 counts per wheel turn).
@@ -103,11 +116,18 @@ server's commands, and their answers). `loop_statistics` times every stage. Core
 
 - **`link`**: UART0 (GP0/GP1), COBS frames with CRC-16, interrupt-buffered, never
   blocks; a damaged message is dropped. The messages are packed structs in
-  `link_messages.h`, one header for both Picos (protocol version 7): HELLO, MOTORS, DRIVE
-  (A → B); ODOMETRY (37 B, 50 Hz), IMU (16 B, 104 Hz), LOG, STATUS (B → A: the gyro bias,
-  imu records lost and dropped on PicoB). The receive buffer (1 KB) holds ~230 ms of PicoB's
-  traffic; bytes beyond it are lost (a bad frame, the rest counted as lost). ~4.5 KB/s from
-  PicoB of the ~100 KB/s the UART carries.
+  `link_messages.h`, one header for both Picos (protocol version 8): HELLO (both
+  ways); CONTROL (the motor switch, its request number and the speed, repeated every
+  50 ms and at once when the motors switch) and COMMAND (one of PicoB's commands, as
+  text) (A → B); ODOMETRY (37 B, 50 Hz), IMU (16 B, 104 Hz), LOG (an answer's line or an
+  event), DONE (a command ended: ok, its line count) (B → A). Debug data is an answer
+  or an event, never a stream ([COMMUNICATION_PLAN.md](COMMUNICATION_PLAN.md)). The
+  receive buffer (1 KB) holds ~230 ms of PicoB's traffic; bytes beyond it are lost (a bad
+  frame, the rest counted as lost); the send buffer is 2 KB (an answer's lines fit).
+  ~4.5 KB/s from PicoB of the ~100 KB/s the UART carries.
+- **`setting`**: named numbers a Pico's console reads and sets while it runs (`get`,
+  `set <name> <value>`), each module owning its list; checks the name, the range and
+  whole numbers, and writes the answer's line. Nothing is stored.
 - **Helpers**: `stamp.h` (time differences across the wrap), `geometry.h` (bearings,
   `wrap_pi`), `statistics.h` (n-th value, median, sort), `units.h`, `clock_start.h`, `crc32.h`
   (zlib's CRC-32, for snapshots).
@@ -131,8 +151,10 @@ server's commands, and their answers). `loop_statistics` times every stage. Core
 
 ### Sensors and pose
 
-- **`body`**: PicoB as PicoA sees it. Greets it, repeats DRIVE every 50 ms
-  (PicoB stops after 250 ms without one), switches the motors, keeps the last 16
+- **`body`**: PicoB as PicoA sees it. Greets it, repeats CONTROL every 50 ms
+  (PicoB stops after 250 ms without one; once PicoB has made a safety stop, CONTROL says
+  motors off until they are switched on again), passes PicoB's commands on (one at a
+  time, waiting 1 s for DONE, counting lines lost), keeps the last 16
   ODOMETRY reports numbered (so a slow loop iteration loses none) and translates
   PicoB's clock into PicoA's (the smallest delay of the ODOMETRY reports). PicoB's imu
   records get their time on PicoA's clock as they arrive and wait to be taken
@@ -410,9 +432,9 @@ the action's own code (`behaviour`) runs inside the act phase, given to
   lane, under the move's number). A gap between two records (one lost on the way from PicoB) or a step back
   starts a new batch, so a batch's records are evenly spaced. The robot must stand
   still within 3 s, else the move ends "no_start".
-- **pre**: it stands still `pre_ms` (200 ms; `config pre_ms`), motors on, not driving.
+- **pre**: it stands still `pre_ms` (200 ms; `set pre_ms`), motors on, not driving.
 - **act**: the action drives until it says done (or done before an obstacle).
-- **post**: it stands still `post_ms` (200 ms; `config post_ms`) and until PicoB says
+- **post**: it stands still `post_ms` (200 ms; `set post_ms`) and until PicoB says
   still (at most 3 s). This is the only settling after an action.
 - **end**: the last imu batch goes, however few records it has; the motors off; the
   PC gets **move end**: how it ended (the answer's end word), the frames sent and
@@ -466,8 +488,9 @@ One command message from the PC each (its number and its text, `drive 50`; from 
 server's API, which numbers them), or one line `"<command> [#<n>]"` typed on USB
 (for debugging); nothing is done or printed by itself. `drive <cm>`, `rotate
 <deg>`, `goto <x cm> <y cm>` (a point at most 3 m from the robot), `watch <s>`,
-`snap`, `map` (the window to the PC), `clear_map`, `config pre_ms <ms>` and `config
-post_ms <ms>` (the moves' still times, 0-2000, from the next move on), `correct <x mm>
+`snap`, `map` (the window to the PC), `clear_map`, `get` and `set <name> <value>`
+(PicoA's settings: `pre_ms`, `post_ms`, the moves' still times, 0-2000, from the next
+move on), `picob <text>` (one of PicoB's commands, passed on; answered when PicoB has), `correct <x mm>
 <y mm> <yaw 0.01°>` (the PC's correction, below), `mode idle|manual`, `stop` (motors
 off, mode idle), `status` (pose, the correction, PicoB link, WiFi and the lanes, loop
 time over 10 s, RAM free, mode, snapshots, moves ended and the still times, imu
@@ -626,7 +649,7 @@ Node 24, TypeScript run directly; `npm start` serves http://127.0.0.1:8081/.
 - **`api/`, `cli.ts`, `robot`**: the command API under `/api/robot/` (Hono) and the
   `robot` CLI that calls it ([CLI_API_PLAN.md](CLI_API_PLAN.md): the commands,
   answers and the design, module by module). One queue (`api/queue.ts`) for the
-  page's and the CLI's commands (steer, snap, clear_map, mode, config pre_ms|post_ms;
+  page's and the CLI's commands (steer, snap, clear_map, mode, report, get, set, picob;
   stop skips it), one at a time; anything that doesn't end ok empties it; a snap after
   every move (auto_snap). Every answer is a JSON line with the same fields.
   `api/runner.ts` numbers each command, sends it and waits for its answer;
@@ -762,7 +785,7 @@ Node 24, TypeScript run directly; `npm start` serves http://127.0.0.1:8081/.
   the PC (`test_link_pc`, against a fake WiFi chip and lwIP: hello first, the lanes'
   order, drops and counts, console under load, reconnecting) and the commands over
   it (`test_commands`: answers, each refusal's reason, a go to's range from the robot,
-  map cleared, config pre_ms / post_ms, correct, status), the floor-first stop
+  map cleared, set and get, picob, correct, status), the floor-first stop
   (`test_cell_map`), the correction on the robot (`test_body`, `test_pose`), a move's
   phases and messages (`test_move`: pre and post with the fake clock, frames in start,
   act and post, still before the

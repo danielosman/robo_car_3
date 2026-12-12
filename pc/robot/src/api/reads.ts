@@ -2,8 +2,8 @@
 // [args]`, each answering one JSON object. status is the robot now; map (the PC's cell
 // map, or with --robot the robot's own), tof,
 // camera, light and features read a snapshot (its number, or the newest); frames a
-// move's frames, imu its imu records (text, or --json); log the log; config the settings (auto_snap is
-// set here; pre_ms and post_ms go to the robot through the queue: routes.ts). Units:
+// move's frames, imu its imu records (text, or --json); log the log; config the server's
+// own settings (the robot's are robot get, robot set: queued, routes.ts). Units:
 // cm, degrees, pixels, dBm, lux, said once in the help.
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -293,20 +293,18 @@ export const READS: Record<string, Read> = {
     },
   },
   config: {
-    usage: "config [auto_snap on|off | correct on|off | pre_ms <ms> | post_ms <ms>]",
-    help: "Shows the settings, or changes one. auto_snap on (the default): a snap runs after every move.\n" +
+    usage: "config [auto_snap on|off | correct on|off]",
+    help: "Shows the server's settings, or changes one. auto_snap on (the default): a snap runs after every move.\n" +
           "correct on: the PC's correction of the pose goes to the robot between moves (off, the default: the robot\n" +
           "keeps the one it has, 0 after a power-up; goto places are turned into its frame either way).\n" +
-          "pre_ms, post_ms: how long the robot stands still before and after each move (0-2000 ms, 200 at power-up);\n" +
-          "they go to the robot in the queue, after what waits, and are answered like the other commands. null: not\n" +
-          "known yet (the robot says them with each move).",
-    async run({ config, live }, args) {
+          "The robot's own settings: robot get, robot set; PicoB's: robot picob get, robot picob set.",
+    async run({ config }, args) {
       if (args.length) {
         if (args.length !== 2 || !/^(auto_snap|correct)$/.test(args[0]) || !/^(on|off)$/.test(args[1])) throw new ReadError(`usage: robot ${this.usage}`, 400);
         if (args[0] === "auto_snap") config.autoSnap = args[1] === "on";
         else config.correct = args[1] === "on";
       }
-      return { auto_snap: config.autoSnap, correct: config.correct, pre_ms: live.still?.preMs ?? null, post_ms: live.still?.postMs ?? null };
+      return { auto_snap: config.autoSnap, correct: config.correct };
     },
   },
 };

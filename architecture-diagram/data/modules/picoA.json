@@ -41,11 +41,6 @@
         "code": "bool body_odometry_get("
       },
       {
-        "name": "body_status",
-        "kind": "function",
-        "code": "const status_report_t *body_status("
-      },
-      {
         "name": "body_imu_take",
         "kind": "function",
         "code": "bool body_imu_take("
@@ -79,6 +74,16 @@
         "name": "body_correction",
         "kind": "function",
         "code": "void body_correction("
+      },
+      {
+        "name": "body_command",
+        "kind": "function",
+        "code": "bool body_command("
+      },
+      {
+        "name": "body_command_ended",
+        "kind": "function",
+        "code": "body_command_end_t body_command_ended("
       }
     ]
   },
@@ -284,9 +289,9 @@
         "code": "void move_imu("
       },
       {
-        "name": "move_set_still",
+        "name": "move_settings",
         "kind": "function",
-        "code": "bool move_set_still("
+        "code": "const setting_t *move_settings("
       },
       {
         "name": "move_pre_ms",

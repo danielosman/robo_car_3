@@ -20,7 +20,7 @@ export type Result = "ok" | "obstacle" | "stopped" | "safety_stop" | "failed" | 
 export interface PoseOut { x: number; y: number; yaw: number }
 export interface Answer {
   command: string; result: Result; why?: string; pose?: PoseOut; moved?: number; rotated?: number; snapshot?: number;
-  printout?: string[]; // report: the robot's status lines
+  printout?: string[]; // report, get, set, picob: the robot's lines (commands.ts, PRINTS)
 }
 // How a command ended, before it is named: the answer without its command.
 export type Outcome = Omit<Answer, "command">;
@@ -55,6 +55,9 @@ export const gotoFar = (point: { x: number; y: number }, robot: { x: number; y: 
 // the limit. text: the command as the robot got it ("goto 320 -171", "correct 5 0 120").
 export function refusal(text: string, d: DoneRecord): string {
   const [name, ...values] = text.split(" "), spec = MOVES.find(m => m.name === name);
+  // set's and picob's rules are the robot's (PicoA's settings, PicoB's commands): its lines say why.
+  if ((name === "set" || name === "picob") && (d.end === "out_of_range" || d.end === "refused"))
+    return `refused by the robot: "${text}" (printout says why)`;
   switch (d.end) {
     case "out_of_range":
       if (name === "goto" && d.pose) return `refused by the robot: "${text}": ${gotoFar({ x: Number(values[0]), y: Number(values[1]) }, d.pose)}`;

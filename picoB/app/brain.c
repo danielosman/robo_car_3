@@ -1,18 +1,23 @@
 #include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
 #include "pico/stdlib.h"
 #include "link.h"
 #include "link_messages.h"
 #include "odometry.h"
 #include "drive.h"
+#include "console.h"
 #include "brain.h"
+
+_Static_assert(sizeof(command_message_t) == LINK_MAX_BODY, "a command's text fills a message's body");
 
 static bool imu_ok;
 static bool greeted;          // PicoA's HELLO with our protocol version has arrived
 static uint8_t stop_reason;   // STOP_*: why we switched the motors off ourselves
-static uint8_t motors_request; // the last MOTORS request acted on; 0 = none yet
-static drive_fault_t reported_fault; // so a fault is reported once, not again after MOTORS off
-static absolute_time_t drive_deadline, next_odometry, next_status, next_hello;
+static uint8_t motors_request; // the last CONTROL request acted on; 0 = none yet
+static drive_fault_t reported_fault; // so a fault is reported once, not again after motors off
+static uint32_t lines_logged;  // every brain_log line since the start: a command's answer counts its own
+static absolute_time_t drive_deadline, next_odometry, next_hello;
 
 // What PicoA is told when `drive` switches the motors off by itself.
 static const uint8_t stop_for_fault[] = {
@@ -32,12 +37,15 @@ void brain_log(const char *fmt, ...) {
     if (n > LINK_MAX_BODY) n = LINK_MAX_BODY;
     printf("%s\n", text);
     link_send(MESSAGE_LOG, text, (size_t)n);
+    lines_logged++;
 }
 
-// The motors are already off; record why and tell PicoA.
+// The motors are already off; record why and tell PicoA. A tilt stop says what the
+// tilt saw, once (the event; nothing else is sent by itself).
 static void stop_safely(uint8_t reason) {
     stop_reason = reason;
     brain_log("Motors off: %s", stop_reason_text(reason));
+    if (reason == STOP_TILT) console_print_tilt_watch();
 }
 
 static void send_hello(bool is_reply) {
@@ -59,24 +67,40 @@ static void on_hello(const hello_message_t *h) {
     }
 }
 
-static void on_motors(const motors_message_t *m) {
-    // PicoA repeats a request until our ODOMETRY shows we acted on it; a repeat
-    // arriving after a safety stop must not undo the stop.
-    if (!greeted || m->request == motors_request) return;
-    motors_request = m->request;
-    if (m->on && !imu_ok) { brain_log("No IMU: motors stay off"); return; }
-    if (m->on == drive_enabled() && stop_reason == STOP_NONE) return;
-    drive_enable(m->on);
-    if (m->on) reported_fault = DRIVE_OK; // drive_enable(true) cleared the fault
+// A new request switches the motors (on also clears a safety stop); a repeat of the
+// last one doesn't, so one arriving after a safety stop doesn't undo it. Then the speed.
+static void switch_motors(bool on) {
+    if (on && !imu_ok) { brain_log("No IMU: motors stay off"); return; }
+    if (on == drive_enabled() && stop_reason == STOP_NONE) return;
+    drive_enable(on);
+    if (on) {
+        reported_fault = DRIVE_OK; // drive_enable(true) cleared the fault
+        odometry_tilt_watch_reset();
+    }
     stop_reason = STOP_NONE;
-    drive_deadline = make_timeout_time_us(LINK_DRIVE_TIMEOUT_US);
-    brain_log("Motors %s", m->on ? "on" : "off");
+    brain_log("Motors %s", on ? "on" : "off");
 }
 
-static void on_drive(const drive_message_t *d) {
+static void on_control(const control_message_t *c) {
     if (!greeted) return;
-    drive_set(d->v_mps, d->w_radps);
+    if (c->request != motors_request) {
+        motors_request = c->request;
+        switch_motors(c->motors_on);
+    }
+    drive_set(c->v_mps, c->w_radps);
     drive_deadline = make_timeout_time_us(LINK_DRIVE_TIMEOUT_US);
+}
+
+// One of PicoB's commands (console.h): run at once; its lines, then DONE with their count.
+static void on_command(const uint8_t *body, uint8_t len) {
+    if (!greeted || len < 2) return;
+    char text[LINK_COMMAND_TEXT_MAX + 1];
+    memcpy(text, body + 1, len - 1u);
+    text[len - 1] = 0;
+    uint32_t before = lines_logged;
+    done_message_t d = {.id = body[0], .ok = console_run(text)};
+    d.lines = (uint8_t)(lines_logged - before);
+    link_send(MESSAGE_DONE, &d, sizeof d);
 }
 
 static void on_message(const link_message_t *m) {
@@ -84,11 +108,11 @@ static void on_message(const link_message_t *m) {
     case MESSAGE_HELLO:
         if (m->len == sizeof(hello_message_t)) on_hello((const hello_message_t *)m->body);
         break;
-    case MESSAGE_MOTORS:
-        if (m->len == sizeof(motors_message_t)) on_motors((const motors_message_t *)m->body);
+    case MESSAGE_CONTROL:
+        if (m->len == sizeof(control_message_t)) on_control((const control_message_t *)m->body);
         break;
-    case MESSAGE_DRIVE:
-        if (m->len == sizeof(drive_message_t)) on_drive((const drive_message_t *)m->body);
+    case MESSAGE_COMMAND:
+        on_command(m->body, m->len);
         break;
     default:
         break;
@@ -118,16 +142,10 @@ static void send_imu(void) {
     while (odometry_imu_take(&r)) link_send(MESSAGE_IMU, &r, sizeof r);
 }
 
-static void send_status(void) {
-    status_report_t r = {.gyro_bias_radps = odometry_get()->gyro_bias_radps, .imu_lost = odometry_imu_lost(),
-                          .imu_skipped = odometry_imu_skipped()};
-    link_send(MESSAGE_STATUS, &r, sizeof r);
-}
-
 void brain_init(bool imu_present) {
     imu_ok = imu_present;
     link_init();
-    next_odometry = next_status = next_hello = get_absolute_time();
+    next_odometry = next_hello = get_absolute_time();
     if (!imu_ok) brain_log("IMU error: WHO_AM_I is not 0x6B; check the ISM330DHCX wiring");
 }
 
@@ -148,10 +166,6 @@ void brain_update(void) {
     if (time_reached(next_odometry)) {
         next_odometry = make_timeout_time_us(LINK_ODOMETRY_PERIOD_US);
         send_odometry();
-    }
-    if (time_reached(next_status)) {
-        next_status = make_timeout_time_us(LINK_STATUS_PERIOD_US);
-        send_status();
     }
     if (!greeted && time_reached(next_hello)) {
         next_hello = make_timeout_time_us(LINK_HELLO_PERIOD_US);

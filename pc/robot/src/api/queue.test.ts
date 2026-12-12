@@ -122,7 +122,11 @@ test("answers: safety stops, refused with the reason, an action without a pose",
   assert.deepEqual(await run(move("r30"), { end: "tilt", movedM: 0, rotatedDeg: 12 }),
                    { result: "safety_stop", why: "tilt", pose: { x: 43, y: -4, yaw: 30 }, moved: 0, rotated: 12 });
   assert.equal((await run(move("d30"), { end: "wheels" })).why, "wheels");
-  assert.deepEqual(await run(action("config", "pre_ms 300")[0], { end: "ok" }), { result: "ok" });
+  assert.deepEqual(await run(action("set", "pre_ms 300")[0], { end: "ok" }), { result: "ok" });
+  // set's and picob's rules are the robot's: its lines (the printout) say why.
+  assert.equal((await run(action("set", "pre_ms 3000")[0], { end: "out_of_range" })).why, 'refused by the robot: "set pre_ms 3000" (printout says why)');
+  assert.equal((await run(action("picob", "fly")[0], { end: "refused" })).why, 'refused by the robot: "picob fly" (printout says why)');
+  assert.equal((await run(action("picob", "report")[0], { end: "picob_lost" })).why, "PicoB lost");
   // Each refusal says why: the rule, the value, the limit (the robot at 43, -4 cm).
   assert.deepEqual(await run(move("d30"), { end: "refused" }),
                    { result: "failed", why: 'refused by the robot: "drive 30" is not a command it knows (its firmware older than this server?)' });

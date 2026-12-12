@@ -1,8 +1,10 @@
-// Host test for picoB/app/brain.c: the greeting and version lock, MOTORS and
-// DRIVE, the safety stops (no DRIVE, drive faults) reported once, repeated MOTORS
-// requests not undoing a stop, no IMU, the report rates, and the imu records (each
-// sent as made, in order, from the start; the odometry report without the peaks and wheel distances),
-// against a fake link with the test playing PicoA and a fake `drive`. Run from the repo root:
+// Host test for picoB/app/brain.c: the greeting and version lock, CONTROL (a new
+// request switches the motors, then the speed is taken; repeats don't undo a safety
+// stop), the safety stops (no CONTROL, drive faults) reported once (a tilt stop with
+// the tilt watch), no IMU, the report rate, the imu records (each sent as made, in
+// order, from the start), PicoB's commands (run at once: their lines, then DONE with
+// the count), against a fake link with the test playing PicoA and a fake `drive`,
+// odometry and console. Run from the repo root:
 //   cc -std=c11 -Wall -Wextra -IpicoB/app/test/stubs -Icommon/test/fakes -Icommon -o build/test_brain picoB/app/test/test_brain.c && build/test_brain
 #include <assert.h>
 #include <stdio.h>
@@ -22,8 +24,17 @@ const odometry_t *odometry_get(void) { return &odometry; }
 // Odometry's imu records: one made every 10 ms of run(), numbered in acceleration[0].
 static imu_record_t imu_made[64];
 static int n_made, n_taken;
-uint32_t odometry_imu_lost(void) { return 7; }
-uint32_t odometry_imu_skipped(void) { return 5; }
+static int watch_resets;
+void odometry_tilt_watch_reset(void) { watch_resets++; }
+// Fake console: "two" answers two lines, ok; anything else one line, refused.
+static char last_command[LINK_COMMAND_TEXT_MAX + 1];
+bool console_run(const char *text) {
+    snprintf(last_command, sizeof last_command, "%s", text);
+    if (!strcmp(text, "two")) { brain_log("one"); brain_log("two"); return true; }
+    brain_log("not a command");
+    return false;
+}
+void console_print_tilt_watch(void) { brain_log("tilt watch"); }
 bool odometry_imu_take(imu_record_t *r) {
     if (n_taken == n_made) return false;
     *r = imu_made[n_taken++ % 64];
@@ -44,10 +55,10 @@ static odometry_report_t last_odometry;
 static char last_log[LINK_MAX_BODY + 1];
 static hello_message_t last_hello;
 static imu_record_t last_imu;
-static status_report_t last_status;
+static done_message_t last_done;
 static int imu_out_of_order; // a record sent not right after the one before
 static int hello_replies;
-static uint8_t request;
+static control_message_t control; // what the test, as PicoA, wants
 
 static void reset_counts(void) { memset(sent, 0, sizeof sent); hello_replies = 0; }
 
@@ -61,7 +72,7 @@ static void run(int ms) {
             const link_message_t *m = &fake_sent[k];
             sent[m->type]++;
             if (m->type == MESSAGE_ODOMETRY) memcpy(&last_odometry, m->body, sizeof last_odometry);
-            if (m->type == MESSAGE_STATUS) memcpy(&last_status, m->body, sizeof last_status);
+            if (m->type == MESSAGE_DONE) { assert(m->len == sizeof last_done); memcpy(&last_done, m->body, sizeof last_done); }
             if (m->type == MESSAGE_HELLO) { memcpy(&last_hello, m->body, sizeof last_hello); hello_replies += last_hello.is_reply; }
             if (m->type == MESSAGE_LOG) { memcpy(last_log, m->body, m->len); last_log[m->len] = '\0'; }
             if (m->type == MESSAGE_IMU) {
@@ -79,17 +90,23 @@ static void a_hello(uint8_t version, bool is_reply) {
     hello_message_t h = {.version = version, .is_reply = is_reply};
     fake_link_deliver(MESSAGE_HELLO, &h, sizeof h);
 }
-static void a_motors(bool on, uint8_t req) {
-    motors_message_t m = {.on = on, .request = req};
-    fake_link_deliver(MESSAGE_MOTORS, &m, sizeof m);
+static void a_control(void) { fake_link_deliver(MESSAGE_CONTROL, &control, sizeof control); }
+// PicoA switches the motors: a new request, sent at once.
+static void a_motors(bool on) {
+    control.motors_on = on;
+    if (++control.request == 0) control.request = 1;
+    a_control();
 }
-static void a_drive(float v, float w) {
-    drive_message_t d = {.v_mps = v, .w_radps = w};
-    fake_link_deliver(MESSAGE_DRIVE, &d, sizeof d);
-}
-// PicoA keeps driving: DRIVE every 50 ms for `ms`.
+// PicoA keeps driving: CONTROL every 50 ms for `ms`.
 static void run_driving(int ms, float v) {
-    for (int t = 0; t < ms; t += 50) { a_drive(v, 0); run(50); }
+    control.v_mps = v;
+    for (int t = 0; t < ms; t += 50) { a_control(); run(50); }
+}
+static void a_command(uint8_t id, const char *text) {
+    uint8_t body[LINK_MAX_BODY];
+    body[0] = id;
+    memcpy(body + 1, text, strlen(text));
+    fake_link_deliver(MESSAGE_COMMAND, body, 1 + strlen(text));
 }
 
 int main(void) {
@@ -100,27 +117,27 @@ int main(void) {
     // an imu record is 16 B.
     assert(sizeof(odometry_report_t) == 37 && sizeof(imu_record_t) == 16);
 
-    // Before PicoA greets: HELLO once a second, ODOMETRY at 50 Hz, STATUS at 2 Hz; MOTORS
-    // ignored; the imu records are sent as made (PicoA decides which it keeps).
-    a_motors(true, ++request);
+    // Before PicoA greets: HELLO once a second, ODOMETRY at 50 Hz, nothing else by
+    // itself; CONTROL and commands ignored; the imu records are sent as made (PicoA
+    // decides which it keeps).
+    a_motors(true);
+    a_command(1, "two");
     run(2000);
     assert(sent[MESSAGE_HELLO] == 2 && hello_replies == 0);
     assert(sent[MESSAGE_ODOMETRY] >= 99 && sent[MESSAGE_ODOMETRY] <= 101);
-    assert(sent[MESSAGE_STATUS] >= 4 && sent[MESSAGE_STATUS] <= 5);
-    assert(last_status.imu_lost == 7); // odometry's queue overflow count reaches PicoA
-    assert(last_status.imu_skipped == 5); // and the records dropped after a skipped sample
+    assert(sent[MESSAGE_DONE] == 0 && sent[MESSAGE_LOG] == 0);
     assert(!drive_on && last_odometry.motors_request == 0);
     assert(sent[MESSAGE_IMU] == 200 && imu_out_of_order == 0 && n_made == 200 && n_taken == n_made);
 
     // The wrong protocol version: answered, but the motors stay off.
     reset_counts();
     a_hello(LINK_PROTOCOL_VERSION + 1, false);
-    a_motors(true, ++request);
+    a_motors(true);
     run(10);
     assert(hello_replies == 1 && strstr(last_log, "motors stay off"));
     assert(!drive_on);
 
-    // The right version: greeted, stops its own HELLOs; MOTORS on is applied and echoed.
+    // The right version: greeted, stops its own HELLOs.
     a_hello(LINK_PROTOCOL_VERSION, false);
     run(10);
     reset_counts();
@@ -135,44 +152,59 @@ int main(void) {
     make_imu(); make_imu(); make_imu();
     run(1);
     assert(sent[MESSAGE_IMU] == 3 && imu_out_of_order == 0 && last_imu.acceleration[0] == (int16_t)(n_made - 1));
-    a_motors(true, ++request);
+    // A command runs at once: its lines, then DONE with their count and how it went.
+    reset_counts();
+    a_command(7, "two");
+    run(1);
+    assert(!strcmp(last_command, "two") && sent[MESSAGE_LOG] == 2 && sent[MESSAGE_DONE] == 1);
+    assert(last_done.id == 7 && last_done.ok && last_done.lines == 2 && !strcmp(last_log, "two"));
+    a_command(8, "nonsense");
+    run(1);
+    assert(last_done.id == 8 && !last_done.ok && last_done.lines == 1);
+    a_command(9, "");                     // no text: not a command message
+    run(1);
+    assert(last_done.id == 8 && sent[MESSAGE_DONE] == 2);
+
+    // Motors on with a speed in the same CONTROL: switched on first, then the speed
+    // taken (switching on zeroes it); the tilt watch starts again.
+    control.v_mps = 0.05f;
+    int resets = watch_resets;
+    a_motors(true);
     run(30);
-    assert(drive_on && last_odometry.motors_on && last_odometry.motors_request == request);
+    assert(drive_on && last_odometry.motors_on && last_odometry.motors_request == control.request);
+    assert(drive_v == 0.05f && watch_resets == resets + 1);
     assert(strcmp(last_log, "Motors on") == 0);
 
-    // DRIVE is applied; without it for 250 ms the motors go off, reported once.
+    // CONTROL is applied; without it for 250 ms the motors go off, reported once.
     run_driving(500, 0.1f);
     assert(drive_on && drive_v == 0.1f);
     reset_counts();
     run(LINK_DRIVE_TIMEOUT_US / 1000 + 10);
     assert(!drive_on && last_odometry.stop_reason == STOP_NO_DRIVE && sent[MESSAGE_LOG] == 1);
 
-    // A drive fault (tilt): motors off, reported once with the matching stop reason.
-    a_motors(true, ++request);
+    // A drive fault (tilt): motors off, reported once with the matching stop reason,
+    // and the tilt watch with it.
+    a_motors(true);
     run_driving(200, 0.1f);
     assert(drive_on && last_odometry.stop_reason == STOP_NONE);
     drive_on = false;
     fault_now = DRIVE_TILTED;            // what drive_update() does
     reset_counts();
+    // The repeats of the request already acted on (PicoA hadn't seen our ODOMETRY yet)
+    // don't undo the stop.
     run_driving(500, 0.1f);
-    assert(last_odometry.stop_reason == STOP_TILT && sent[MESSAGE_LOG] == 1);
-    assert(strcmp(last_log, "Motors off: tilted too far") == 0);
+    assert(!drive_on && last_odometry.stop_reason == STOP_TILT && sent[MESSAGE_LOG] == 2);
+    assert(strcmp(last_log, "tilt watch") == 0);
 
-    // A repeat of the request that was already acted on (PicoA hadn't seen our
-    // ODOMETRY yet) doesn't undo the stop.
-    a_motors(true, request);
-    run_driving(200, 0.1f);
-    assert(!drive_on && last_odometry.stop_reason == STOP_TILT);
-
-    // MOTORS off after the stop: clears the reason, and the old fault isn't reported again.
-    a_motors(false, ++request);
+    // Motors off after the stop: clears the reason, and the old fault isn't reported again.
+    a_motors(false);
     reset_counts();
-    run(500);
+    run_driving(500, 0);
     assert(!drive_on && last_odometry.stop_reason == STOP_NONE && sent[MESSAGE_LOG] == 1);
     assert(strcmp(last_log, "Motors off") == 0);
 
     // A wheel fault after switching on again maps to its own stop reason.
-    a_motors(true, ++request);
+    a_motors(true);
     run_driving(200, 0.1f);
     drive_on = false;
     fault_now = DRIVE_RIGHT_NOT_FOLLOWING;
@@ -181,18 +213,18 @@ int main(void) {
 
     // PicoA restarts: its request numbers start again at 1, and that's not ignored.
     a_hello(LINK_PROTOCOL_VERSION, false);
-    request = 0;
-    a_motors(true, ++request);
+    control.request = 0;
+    a_motors(true);
     run_driving(100, 0.1f);
     assert(drive_on && last_odometry.motors_request == 1);
 
-    // No IMU: MOTORS on is acknowledged but refused.
-    a_motors(false, ++request);
+    // No IMU: motors on is acknowledged but refused.
+    a_motors(false);
     run(10);
     imu_ok = false;
-    a_motors(true, ++request);
+    a_motors(true);
     run_driving(100, 0.1f);
-    assert(!drive_on && last_odometry.motors_request == request && last_odometry.imu_error);
+    assert(!drive_on && last_odometry.motors_request == control.request && last_odometry.imu_error);
     assert(strcmp(last_log, "No IMU: motors stay off") == 0);
 
     // The wrong version again: the imu records still go (PicoA drops them).
@@ -202,6 +234,6 @@ int main(void) {
     run(500);
     assert(sent[MESSAGE_IMU] == 50 && n_taken == n_made);
 
-    printf("OK: brain greets, applies MOTORS and DRIVE, stops safely and reports each stop once, sends the imu records from the start\n");
+    printf("OK: brain greets, applies CONTROL, stops safely and reports each stop once, runs commands, sends the imu records from the start\n");
     return 0;
 }

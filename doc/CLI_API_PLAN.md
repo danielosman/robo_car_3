@@ -68,7 +68,8 @@ power-up, y to its left.
 | `steer <moves>` | the moves, one after the other: `d<cm>` drive (negative: backwards), `r<deg>` rotate (+ left), `g<x>,<y>` goto a point on the map (at most 3 m), `w<s>` watch. Spaces optional; long names work too (`drive 50`). |
 | `snap` | takes a snapshot: camera picture, ToF frame, light, map, pose |
 | `clear_map` | clears the map |
-| `config pre_ms\|post_ms <ms>` | how long each move stands still before / after (0-2000 ms, 200 at power-up); sent to the robot (since 7 Nov, step 4b; `recording on\|off` went with the recorder) |
+| `get`, `set <name> <value>` | PicoA's settings: `pre_ms`, `post_ms`, how long each move stands still before / after (0-2000 ms, 200 at power-up); checked by the robot (doc/COMMUNICATION_PLAN.md) |
+| `picob <text>` | one of PicoB's commands (`report`, `get`, `set <name> <value>`), passed on; PicoB's lines are the printout |
 | `mode idle\|manual` | sets the mode (manual at power-up) |
 | `stop` | stops at once: motors off, mode idle; skips the queue and drops what waits |
 
@@ -77,7 +78,7 @@ power-up, y to its left.
   reads (`picoA/app/commands.h`); the robot checks them again.
 - **auto_snap** (`robot config auto_snap on|off`, on by default): the server sends a
   `snap` after every move. It is a command like any other, with its own answer.
-  `robot config` alone shows auto_snap and the still times.
+  `robot config` alone shows auto_snap and correct (the robot's own settings: `robot get`).
 
 **At once, never queued:**
 

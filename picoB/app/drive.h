@@ -8,7 +8,9 @@
 #include "odometry.h"
 
 #define DRIVE_FOLLOW_TIME_S 1.0f  // a wheel not following its target this long is a fault
-#define DRIVE_MAX_TILT_DEG  15.0f // pitch or roll beyond this is a fault; driving stays within ~5°
+// The tilt fault's power-up values; settable while PicoB runs (drive_settings()).
+#define DRIVE_MAX_TILT_DEG  15.0f // pitch or roll beyond this for DRIVE_TILT_TIME_S is a fault; driving stays within ~5°
+#define DRIVE_TILT_TIME_S   0.3f  // a lift or a fall lasts longer; a shake doesn't
 
 void drive_init(void);              // motors off (driver standby)
 void drive_enable(bool on);         // off stops at once; on starts from standstill
@@ -21,5 +23,7 @@ typedef enum { DRIVE_OK, DRIVE_LEFT_NOT_FOLLOWING, DRIVE_RIGHT_NOT_FOLLOWING, DR
 // Not following: a wheel on that side didn't follow the side's target for
 // DRIVE_FOLLOW_TIME_S: stopped (jammed, no encoder signal), far too slow, or
 // turning the wrong way (reversed encoder or motor). Tilted: pitch or roll beyond
-// DRIVE_MAX_TILT_DEG (lifted, tipping over).
+// DRIVE_MAX_TILT_DEG for DRIVE_TILT_TIME_S (lifted, tipping over).
 drive_fault_t drive_fault(void);
+// The tilt fault's settings (setting.h): tilt_max_deg, tilt_time_s.
+const setting_t *drive_settings(int *n);

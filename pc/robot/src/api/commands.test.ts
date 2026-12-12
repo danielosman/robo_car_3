@@ -42,10 +42,19 @@ test("the other actions and their words", () => {
   assert.equal(one("snap", ""), "snap");
   assert.equal(one("snap", "2"), "error: snap takes nothing");
   assert.equal(one("recording", "on"), null); // gone with the recorder
-  assert.equal(one("config", "pre_ms 300"), "config pre_ms 300");
-  assert.equal(one("config", "post_ms 0"), "config post_ms 0");
-  assert.equal(one("config", "post_ms 2001"), "error: config takes pre_ms or post_ms and 0 to 2000 (ms)");
-  assert.equal(one("config", "wait_ms 5"), "error: config takes pre_ms or post_ms and 0 to 2000 (ms)");
+  assert.equal(one("config", "pre_ms 300"), null); // the server's own (robot config), not the robot's
+  // set and picob carry text; the robot checks it (its settings, PicoB's commands).
+  assert.equal(one("set", "pre_ms 300"), "set pre_ms 300");
+  assert.equal(one("set", "  post_ms   2001 "), "set post_ms 2001");
+  assert.equal(one("set", "tilt 0.25"), "set tilt 0.25");
+  assert.equal(one("set", "pre_ms"), "error: set takes a name and a number (robot get lists them)");
+  assert.equal(one("set", "pre_ms 3x"), "error: set takes a name and a number (robot get lists them)");
+  assert.equal(one("get", ""), "get");
+  assert.equal(one("get", "pre_ms"), "error: get takes nothing");
+  assert.equal(one("picob", "report"), "picob report");
+  assert.equal(one("picob", ""), "error: picob takes PicoB's command (robot picob --help)");
+  assert.equal(one("picob", "x".repeat(41)), "error: picob takes printable text, at most 40 characters");
+  assert.equal(one("picob", "x".repeat(40)), `picob ${"x".repeat(40)}`);
   assert.equal(one("mode", "manual"), "mode manual");
   assert.equal(one("mode", "fast"), "error: mode takes idle or manual");
   assert.equal(one("clear_map", ""), "clear_map");
@@ -55,10 +64,11 @@ test("the other actions and their words", () => {
 
 test("to the robot; a snap after each move; time limits", () => {
   const moves = commands("d-40 g120,40 w60");
-  const actions = [parseAction("config", "post_ms 500"), parseAction("mode", "idle"), parseAction("snap", "")]
+  const actions = [parseAction("set", "post_ms 500"), parseAction("mode", "idle"), parseAction("snap", ""),
+                   parseAction("picob", "set  tilt_time_s 0.5"), parseAction("get", "")]
     .map(p => (p as { commands: Command[] }).commands[0]);
   assert.deepEqual([...moves, ...actions].map(robotText),
-                   ["drive -40", "goto 120 40", "watch 60", "config post_ms 500", "mode idle", "snap"]);
+                   ["drive -40", "goto 120 40", "watch 60", "set post_ms 500", "mode idle", "snap", "picob set tilt_time_s 0.5", "get"]);
   assert.equal(withSnaps(moves, true).map(commandText).join(" | "), "steer d-40 | snap | steer g120,40 | snap | steer w60 | snap");
   assert.ok(withSnaps(moves, true)[1].auto);
   assert.equal(withSnaps(moves, false).length, 3);
@@ -73,15 +83,16 @@ const picoA = (file: string) => readFileSync(new URL(`../../../../picoA/app/${fi
 
 test("the robot's words: commands.c takes every command the PC sends, and nothing besides", () => {
   const c = picoA("commands.c");
-  const robot = new Set([...c.matchAll(/IS\("(\w+)/g), ...c.matchAll(/IS_WORD\("(\w+)"\)/g)].map(m => m[1]));
+  const robot = new Set([...c.matchAll(/IS\("(\w+)/g), ...c.matchAll(/IS_WORD\("(\w+)"\)/g),
+                         ...c.matchAll(/strncmp\(line, "(\w+) "/g)].map(m => m[1]));
   const pc = [...MOVES, ...Object.keys(ACTIONS).map(name => ({ name: name as CommandName, values: [] }))]
-    .map(c => robotText({ name: c.name, values: c.name === "mode" || c.name === "config" ? [0] : [] }).split(" ")[0]);
+    .map(c => robotText({ name: c.name, values: c.name === "mode" ? [0] : [] }).split(" ")[0]);
   // report is status; map is robot map --robot; correct is sent by api/corrections.ts
   assert.deepEqual([...robot].sort(), [...new Set([...pc, "map", "correct"])].sort());
   assert.match(readFileSync(new URL("./corrections.ts", import.meta.url), "utf8"), /`correct \$\{x\} \$\{y\} \$\{yaw\}`/);
-  // the words some commands take: mode idle|manual, config pre_ms|post_ms
+  // the words some commands take: mode idle|manual
   const words = new Set([...c.matchAll(/strcmp\(word, "(\w+)"\)/g)].map(m => m[1]));
-  assert.deepEqual([...words].sort(), Object.values(ACTIONS).flatMap(w => w ?? []).sort());
+  assert.deepEqual([...words].sort(), Object.values(ACTIONS).flatMap(w => (Array.isArray(w) ? w : [])).sort());
 });
 
 test("the move kinds: move.c's kind_name is wire.ts's MOVE_KINDS, in order (the wire sends the index)", () => {

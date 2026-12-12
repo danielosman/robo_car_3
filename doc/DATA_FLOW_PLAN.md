@@ -114,7 +114,7 @@ Contents: 1 Where we are · 2 How to continue · 3 Decisions · 4 The picture ·
 **Sending**
 - **Only during moves:** drive, turn, go to, watch. Nothing while idle.
 - **A move stands still first and last:** `pre_ms` and `post_ms`, 200 ms each
-  (`robot config pre_ms N`). `post_ms` is the move's only settle time.
+  (`robot set pre_ms N`). `post_ms` is the move's only settle time.
 - **One TCP connection**, framed messages both ways. The UDP announcement (how the
   robot finds the server) stays. A WiFi stall freezes the page, then it catches up.
 - **No raw files:** DuckDB is the one store; a new data format gets a new file.
@@ -290,7 +290,7 @@ What each hides, and its interface. All built.
 | Module | Hides | Interface |
 |---|---|---|
 | `drivers/imu`, `drivers/encoder`, `drivers/motor` | registers, PIO | `imu_read(&sample, &counts)`; counts; power |
-| `odometry` | gyro and wheel fusion; the 416 → 104 Hz averaging | `odometry_init(&mounting)`, `odometry_update()`; `odometry_report`; `odometry_imu_take()`; queue overflow and skipped-sample drops counted (`imu_lost`, `imu_skipped` in STATUS) |
+| `odometry` | gyro and wheel fusion; the 416 → 104 Hz averaging | `odometry_init(&mounting)`, `odometry_update()`; `odometry_report`; `odometry_imu_take()`; queue overflow and skipped-sample drops counted (`imu_lost`, `imu_skipped`, in `robot picob report`) |
 | `drive` | speed control; tilt and wheel stops | `drive_set(v, w)`; a fault |
 | `brain` | the link to PicoA | sends `MESSAGE_ODOMETRY`, `MESSAGE_IMU` (from the start), `MESSAGE_STATUS` |
 
@@ -312,7 +312,7 @@ What each hides, and its interface. All built.
 | `wire` | the envelope and payloads (ToF bytes from `tof_format`) | pure encode / decode |
 | `link_pc` | WiFi, finding the server, TCP, the two lanes, drop counts | `link_pc_send_control()`, `link_pc_send_bulk()` (true or false), `link_pc_connection()`, `link_pc_received()` |
 | `snapshot` | its layout (camera, colour, features, compact tof frame; version 3) | `snapshot_request()`; parts to bulk |
-| `commands` | the command words | answers each ended move; `map`, `clear_map`, `config pre_ms|post_ms`, `correct`; each refusal's reason; `commands_status()` |
+| `commands` | the command words | answers each ended move; `map`, `clear_map`, `set`, `get`, `picob`, `correct`; each refusal's reason; `commands_status()` |
 
 `main.c` shows the pipelines: poll → stamp → pack/unpack per use → map, watch, move;
 `imu_pipeline()` hands records from `body` to `move`.

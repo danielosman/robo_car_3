@@ -41,5 +41,5 @@ target_compile_options(picoA_app PRIVATE -Wall -Wextra -Wdouble-promotion)
 target_compile_definitions(picoA_app PRIVATE PICO_STDIO_USB_STDOUT_TIMEOUT_US=5000)
 target_include_directories(picoA_app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/app) # lwipopts.h
 target_compile_definitions(picoA_app PRIVATE CYW43_HOST_NAME=\"robocar\") # as the router lists it
-target_link_libraries(picoA_app common_link common_mounting picoA_drivers pico_cyw43_arch_lwip_threadsafe_background pico_rand)
+target_link_libraries(picoA_app common_link common_mounting common_setting picoA_drivers pico_cyw43_arch_lwip_threadsafe_background pico_rand)
 pico_add_extra_outputs(picoA_app)

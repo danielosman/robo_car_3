@@ -250,7 +250,9 @@ export class FakeRobot {
       this.correction = c;
       this.socket.write(encodeCorrected(c));
       this.answer(n, "ok");
-    } else if (/^config (pre|post)_ms \d+$/.test(text)) { this.say(`Config: ${text.slice(7)}\n`); this.answer(n, "ok"); }
+    } else if (/^set (pre|post)_ms \d+$/.test(text)) { this.say(`Set: ${text.slice(4)}\n`); this.answer(n, "ok"); }
+    else if (text === "get") { this.say(`pre_ms ${STILL_MS} ms (0-2000)\npost_ms ${STILL_MS} ms (0-2000)\n`); this.answer(n, "ok"); }
+    else if (text.startsWith("picob ")) { this.say(`B: fake PicoB: ${text.slice(6)}\n`); this.answer(n, "ok"); }
     else if (/^mode (idle|manual)$/.test(text)) {
       this.mode = text.slice(5);
       if (this.mode === "idle") this.end("stopped");

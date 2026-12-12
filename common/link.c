@@ -18,7 +18,7 @@
 
 // Ring buffers; indices run freely and are masked on access (sizes are powers of two).
 #define RX_SIZE 1024u
-#define TX_SIZE 512u
+#define TX_SIZE 2048u // a console answer's lines (up to ~1 KB) fit with the steady traffic
 static uint8_t rx_buf[RX_SIZE], tx_buf[TX_SIZE];
 static volatile uint32_t rx_head, tx_tail; // advanced by the interrupt
 static uint32_t rx_tail, tx_head;

@@ -4,6 +4,7 @@
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include "../drive.c"
 
 #define DT_S        0.01f
@@ -128,20 +129,50 @@ int main(void) {
     wheel_l = wheel_r = 0;
     drive_enable(true);
 
-    // Tilted past 15° (lifted, tipping over): motors off at once; 10° is fine.
+    // Tilted past 15° for 0.3 s (lifted, tipping over): motors off; 10° is fine, and so is
+    // 20° for 0.2 s, twice (a shake). Lifted, it stops 0.3 s after passing 15°.
     drive_set(0.1f, 0);
     run(1);
     odometry.roll_rad = -0.17f;
     run(0.5f);
     assert(drive_enabled());
-    odometry.pitch_rad = 0.27f;
-    step();
+    for (int k = 0; k < 2; k++) {
+        odometry.pitch_rad = 20 * RAD_PER_DEG;
+        run(0.2f);
+        odometry.pitch_rad = 0;
+        step();
+    }
+    assert(drive_enabled() && drive_fault() == DRIVE_OK);
+    odometry.pitch_rad = 20 * RAD_PER_DEG;
+    steps = 0;
+    while (drive_enabled() && steps < 100) { step(); steps++; }
     assert(!drive_enabled() && drive_fault() == DRIVE_TILTED && fake_left_power == 0);
-    printf("tilted 15.5 deg: motors off\n");
+    assert(fabsf((float)steps * DT_S - DRIVE_TILT_TIME_S) < 2.5f * DT_S);
+    printf("tilted 20 deg: 0.2 s is fine, held: motors off after %.2f s\n", (double)((float)steps * DT_S));
     odometry.pitch_rad = odometry.roll_rad = 0;
     wheel_l = wheel_r = 0;
     drive_enable(true);
     assert(drive_fault() == DRIVE_OK);
+    // A tilt time of 0 (a setting): stops at the first step past 15°, never when level.
+    float *tilt_time = NULL;
+    { int n; const setting_t *t = drive_settings(&n); for (int i = 0; i < n; i++) if (!strcmp(t[i].name, "tilt_time_s")) tilt_time = t[i].value; }
+    assert(tilt_time && *tilt_time == DRIVE_TILT_TIME_S);
+    *tilt_time = 0;
+    drive_set(0.1f, 0);
+    run(0.5f);
+    assert(drive_enabled());
+    odometry.pitch_rad = 20 * RAD_PER_DEG;
+    step();
+    assert(!drive_enabled() && drive_fault() == DRIVE_TILTED);
+    odometry.pitch_rad = 0;
+    *tilt_time = DRIVE_TILT_TIME_S;
+    drive_enable(true);
+    // Lifted while standing still between moves: the same.
+    odometry.roll_rad = 20 * RAD_PER_DEG;
+    run(DRIVE_TILT_TIME_S + 0.02f);
+    assert(!drive_enabled() && drive_fault() == DRIVE_TILTED);
+    odometry.roll_rad = 0;
+    drive_enable(true);
 
     // Commands are limited to safe speeds.
     drive_set(5, -9);

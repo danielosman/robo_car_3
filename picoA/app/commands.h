@@ -10,8 +10,10 @@
 //   snap                   a snapshot to the server (snapshot.h)
 //   map                    the 6 x 6 m map window to the server (wire.h, map part)
 //   clear_map
-//   config pre_ms <ms>     how long each move stands still before it acts (move.h), 0-2000
-//   config post_ms <ms>    ...and after; both 200 at power-up
+//   get                    PicoA's settings (common/setting.h): pre_ms, post_ms (move.h:
+//                          how long each move stands still before it acts, and after;
+//                          0-2000 ms, both 200 at power-up)
+//   set <name> <value>     one of them, until PicoA restarts
 //   correct <x mm> <y mm> <yaw 0.01°>   the PC's correction of the pose, from now on (pose.h,
 //                          pose_correct; doc/OUTLINE_MAP_PLAN.md, step F): replaces the one before;
 //                          sends "corrected" (wire.h), then the answer; refused while a move runs,
@@ -20,7 +22,11 @@
 //                          "corrected" goes again on every new connection to the PC (if not 0)
 //   mode idle|manual       idle also stops, as stop does
 //   stop                   motors off, mode idle
-//   status                 PicoA's and PicoB's state, printed (for a serial monitor)
+//   status                 PicoA's state, printed (for a serial monitor; the PC's report)
+//   picob <text>           one of PicoB's commands (picoB/app/console.h), passed on as it
+//                          is; answered once PicoB has (its lines are the printout): ok,
+//                          refused (PicoB said why), picob_lost (not connected, or no
+//                          answer in time: it may have run). One at a time.
 // A move in idle switches to manual. Each command is answered once it has ended, by
 // an answer message to the server (wire.h): its number, how it ended, where the
 // robot is, and for a move how far it went (from where it started: straight, and
@@ -39,7 +45,6 @@
 #define COMMAND_POINT_MAX_CM   100000 // a go to's x and y on the map: only so the numbers stay plain (1 km)
 #define COMMAND_WATCH_MIN_S    1
 #define COMMAND_WATCH_MAX_S    600
-#define COMMAND_STILL_MAX_MS   2000 // config pre_ms / post_ms (move.h's MOVE_STILL_MAX_MS)
 #define COMMAND_CORRECT_MAX_MM 20000 // correct: each of x and y
 #define COMMAND_CORRECT_MAX_CDEG 18000 // correct: yaw, 0.01°
 

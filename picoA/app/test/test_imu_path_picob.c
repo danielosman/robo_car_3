@@ -3,6 +3,8 @@
 // apart from PicoA's). The test drives it through the functions below.
 #include "../../../picoB/app/odometry.c"
 #include "../../../picoB/app/brain.c"
+#include "../../../picoB/app/console.c"
+#include "../../../common/setting.c"
 #include "robot_mounting.h"
 #include "imu_path.h"
 
@@ -12,6 +14,7 @@ void drive_enable(bool on) { drive_on = on; }
 bool drive_enabled(void) { return drive_on; }
 void drive_set(float v_mps, float w_radps) { (void)v_mps; (void)w_radps; }
 drive_fault_t drive_fault(void) { return DRIVE_OK; }
+const setting_t *drive_settings(int *n) { *n = 0; return NULL; }
 
 void b_start(uint64_t now_us) {
     fake_now_us = now_us;

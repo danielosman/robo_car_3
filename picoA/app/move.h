@@ -26,6 +26,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "link_messages.h"
+#include "setting.h"
 #include "tof_frame.h"
 #include "wire.h"
 
@@ -70,9 +71,10 @@ void move_tof(const posed_frame_t *f);
 // body_imu_take()): during a move it goes to the PC in an imu batch, counted.
 void move_imu(const imu_record_t *r);
 
-// The still times (ms, each 0-MOVE_STILL_MAX_MS): from the next move on.
+// The still times (ms, each 0-MOVE_STILL_MAX_MS), from the next move on: the settings
+// pre_ms and post_ms (common/setting.h; commands.h: set, get).
 #define MOVE_STILL_MAX_MS 2000
-bool move_set_still(int pre_ms, int post_ms); // false (nothing changed) if one is out of range
+const setting_t *move_settings(int *n);
 int move_pre_ms(void);
 int move_post_ms(void);
 

@@ -17,7 +17,6 @@
 #define TURN_KI          0.5f   // m/s of wheel speed difference per rad of accumulated turn-rate error
 #define TURN_TRIM_MAX    0.1f   // m/s
 #define FOLLOW_MIN_MPS   0.02f  // a wheel is judged only when asked for at least this
-#define MAX_TILT_RAD     (DRIVE_MAX_TILT_DEG * RAD_PER_DEG)
 
 static bool enabled;
 static float v_target_mps, w_target_radps; // commanded
@@ -25,6 +24,18 @@ static float v_mps, w_radps;               // ramped toward the command
 static float left_integral_m, right_integral_m; // wheel speed error, integrated
 static float turn_trim_mps;                // wheel speed difference added to correct the turn rate
 static float lag_s[ENCODER_COUNT];              // how long each wheel hasn't followed its side's target
+static float tilted_s;                     // how long pitch or roll has been beyond tilt_max_deg
+// The tilt stop's settings (console.h: get, set), at their power-up values.
+static float tilt_max_deg = DRIVE_MAX_TILT_DEG, tilt_time_s = DRIVE_TILT_TIME_S;
+static const setting_t settings[] = {
+    {"tilt_max_deg", &tilt_max_deg, 5, 60, false, "deg"}, // pitch or roll beyond this...
+    {"tilt_time_s", &tilt_time_s, 0, 2, false, "s"},      // ...this long stops the motors
+};
+
+const setting_t *drive_settings(int *n) {
+    *n = (int)(sizeof settings / sizeof settings[0]);
+    return settings;
+}
 static drive_fault_t fault;
 static uint64_t last_us;
 
@@ -50,6 +61,7 @@ void drive_enable(bool on) {
     if (on) fault = DRIVE_OK;
     v_target_mps = w_target_radps = 0;
     reset_control();
+    tilted_s = 0;
     motor_enable(on); // off also zeroes the outputs
     last_us = time_us_64();
 }
@@ -84,7 +96,10 @@ void drive_update(const odometry_t *odometry) {
     float dt = fminf((float)(now - last_us) * 1e-6f, 0.05f);
     last_us = now;
     if (!enabled) return;
-    if (fabsf(odometry->pitch_rad) > MAX_TILT_RAD || fabsf(odometry->roll_rad) > MAX_TILT_RAD) {
+    float max_tilt_rad = tilt_max_deg * RAD_PER_DEG;
+    bool tilted = fabsf(odometry->pitch_rad) > max_tilt_rad || fabsf(odometry->roll_rad) > max_tilt_rad;
+    tilted_s = tilted ? tilted_s + dt : 0;
+    if (tilted && tilted_s >= tilt_time_s) {
         fault = DRIVE_TILTED;
         drive_enable(false);
         return;

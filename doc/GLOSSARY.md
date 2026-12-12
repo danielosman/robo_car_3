@@ -21,10 +21,10 @@ it); and the short words listed in DATA_FLOW_PLAN.md step 4h ("Kept").
 | **ego-motion** | The robot's own movement (turning, driving), as the gyro and encoders measure it. Everything a sensor sees shifts when the robot moves; that shift is ego-motion, not something moving in the room |
 | **action** | Something the robot does over time on a command: drive, turn, go to (a click on the map), watch. One at a time, each one **move**; it ends done, stopped, replaced, on an obstacle, or on a safety stop |
 | **move** | One action with its still time around it, the unit the PC stores (`move.c`): start (motors on, standing still) → still **pre_ms** → act → still **post_ms** (the settling) → end. Sends move start and move end; the ToF frames and imu batches go to the PC only during a move. Numbered from 1 per boot. One command is one move (a go to's turn and drive too) |
-| **pre_ms / post_ms** | How long a move stands still before it acts and after (200 ms each; `robot config pre_ms N`) |
+| **pre_ms / post_ms** | How long a move stands still before it acts and after (200 ms each; `robot set pre_ms N`) |
 | **mode** | Who chooses the actions: **idle** (nobody; after power-up and stop) or **manual** (the operator, by keys and clicks on the map) |
 | **goal** | A point on the map (its frame) the robot is sent to by a click in manual mode |
-| **safety stop** | PicoB switching the motors off by itself: no drive command for 250 ms, a wheel not following, or tilted beyond 15° |
+| **safety stop** | PicoB switching the motors off by itself: no drive command for 250 ms, a wheel not following, or tilted beyond 15° for 0.3 s |
 
 ## Sensors
 

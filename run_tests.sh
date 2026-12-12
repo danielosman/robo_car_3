@@ -1,7 +1,7 @@
 #!/bin/sh
 # Host tests (no Pico needed): the link; the shared helpers (time, angles, order
-# statistics); PicoB's wheel control, odometry and
-# brain (PicoA as PicoB sees it); PicoA's ToF pipeline (tof, tof_rays, tof_format,
+# statistics); settings; PicoB's wheel control, odometry,
+# brain (PicoA as PicoB sees it) and console; PicoA's ToF pipeline (tof, tof_rays, tof_format,
 # pose's stamp), world map, a move's phases and messages, the actions end to end, watching (change grid, VL53,
 # camera, tracker, the frame's turn), body (PicoB as PicoA sees it), the IMU
 # from PicoB's odometry to the PC's batches end to end, the
@@ -57,12 +57,17 @@ build link_test common/test/link_test.c -Icommon/test/stubs
 build/link_test
 build test_helpers common/test/test_helpers.c -Icommon
 build/test_helpers
+build test_setting common/test/test_setting.c -Icommon
+build/test_setting
 build test_drive picoB/app/test/test_drive.c -IpicoB/app/test/stubs $APP
 build/test_drive
 build test_odometry picoB/app/test/test_odometry.c -IpicoB/app/test/stubs $APP
 build/test_odometry
 build test_brain picoB/app/test/test_brain.c -IpicoB/app/test/stubs $APP
 build/test_brain
+build test_console picoB/app/test/test_console.c -IpicoB/app/test/stubs $APP
+build/test_console > build/test_console.log || { cat build/test_console.log; exit 1; }
+grep -v '^report:' build/test_console.log
 # The ToF pipeline: reading the sensor, where the zones look, the packed format.
 build test_tof picoA/app/test/test_tof.c -IpicoA/app/test/stubs $APP
 build/test_tof
