@@ -26,9 +26,9 @@ Contents: 1 Where we are · 2 How to continue · 3 Decisions · 4 The picture ·
   [OUTLINE_MAP_PLAN.md](OUTLINE_MAP_PLAN.md) (a fresh session on them starts at its
   "For the fresh session"). The line map ([LINE_MAP_PLAN.md](LINE_MAP_PLAN.md)) is
   gone; the outline maps took its place.
-- **The robot now has:** PicoA with wire 7, PicoB of commit `6583e88`. Wire 8
-  (refusals say why, a goto at most 3 m from the robot) is not flashed: the server
-  refuses wire 7. PicoB has not changed since it was flashed.
+- **The robot now has:** PicoA with wire 8 (flashed 12 Dec), PicoB of commit `6583e88`
+  (not changed since it was flashed). Wire 8's checks on the robot are still to run
+  (DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md, Left, 1).
 - **Checks after code changes:** `./run_tests.sh`, `tools/lint.sh`, `cmake --build
   build`, and in `pc/robot` `npm test` and `npm run typecheck` (they build the cell
   map helper themselves, `cc`, into `build/host/cell_map_helper`). They are not a
@@ -413,6 +413,5 @@ then the agent runs the tests via `./robot` (section 2).
 
 1. **Camera:** the lens bend (k₁ ≈ −0.18): a checkerboard before the next run
    ([DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md)).
-2. **Outline map:** the drift drive in the same run, its truth from the ToF.
-3. **Step 9's robot part** is still due: flash wire 8 (the same run), then the README's
-   robot tests (the drop and hole tests not done yet).
+2. **Step 9's robot part** is still due: wire 8's checks (the plan above, Left, 1), then
+   the README's robot tests (the drop and hole tests not done yet).

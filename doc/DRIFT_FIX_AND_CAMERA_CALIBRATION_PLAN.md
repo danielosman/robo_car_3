@@ -1,8 +1,8 @@
 # Drift fix and camera calibration — plan (12 Dec 2026)
 
 The run (boot `5f73eb67`) is scored, the page pans by keys, the camera's tilt is fitted
-(−2.0°). What is left: the lens bend (a checkerboard), the 6° bend's cause, and first the
-page's start (its map comes ~35 s late). History: CHANGELOG, 12 Dec.
+(−2.0°). What is left: wire 8's checks on the robot (first), the page's start (its map comes
+~35 s late), the lens bend (a checkerboard), the 6° bend's cause. History: CHANGELOG, 12 Dec.
 
 ## In short
 
@@ -27,19 +27,26 @@ page's start (its map comes ~35 s late). History: CHANGELOG, 12 Dec.
 
 ## Left
 
-1. **First: the page's start** (Daniel, 12 Dec: agreed; below, "The page's start").
+1. **First, at the start of the next run: wire 8's checks** (PicoA has wire 8 since the
+   12 Dec flash; no flash needed). A few minutes, README "The outline map and the
+   correction", step 1:
+   - near the start, `robot steer g400,0` is refused, and the answer says why: the point
+     is ... cm from the robot, a goto reaches at most 300 cm;
+   - after driving 2 m along x, `robot steer g400,0` drives (the range counts from where
+     the robot is now).
+2. **Then: the page's start** (Daniel, 12 Dec: agreed; below, "The page's start").
    Build its steps 1-3 and the simplifications, in one step; test on a test
    server (README) that the picture and ToF grid come at once and the map when ready.
-2. **The lens bend: a checkerboard before the next run (Daniel, 12 Dec).** Then, if it
+3. **The lens bend: a checkerboard before the next run (Daniel, 12 Dec).** Then, if it
    confirms k₁ ≈ −0.18 (f ≈ 194 at the centre), the bend goes in `place.ts` and
    `mounting.json` (a new field the firmware's build also reads). The checkerboard: 15-20 pictures (`robot snap`) of a flat A4 board, about 7 × 5
      squares of 3-4 cm, held 30-60 cm away, in the middle, corners and edges of the view.
      It gives f, k₁ and the picture's centre together. Not the tilt: that needs the
      robot on the floor and is fitted already.
-3. **The 6° bend's cause.** Replay boot `5f73eb67` up to snapshot 39 and look at what
+4. **The 6° bend's cause.** Replay boot `5f73eb67` up to snapshot 39 and look at what
    the correction matched at frames 4672-4673 (the rotate after snapshot 38): which
    walls, how sure. A fix only if the cause is found and the error is big and sure.
-4. **Furniture as shapes: the camera's objects** (decided, Daniel; long term). See
+5. **Furniture as shapes: the camera's objects** (decided, Daniel; long term). See
    below. The outline map gets no rule for thin legs.
 
 ## The page's start (12 Dec)

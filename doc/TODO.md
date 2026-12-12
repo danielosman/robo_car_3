@@ -17,11 +17,11 @@ As of 12 Dec 2026:
 
 1. **What is left from the run of 12 Dec (boot 5f73eb67)**
    ([DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md)):
-   a checkerboard for the lens bend (k₁ ≈ −0.18)
+   first wire 8's checks on the robot (refusals say why, a goto at most 3 m from the
+   robot; flashed 12 Dec); then the page's start (its map takes ~35 s after a server
+   start; agreed steps in the plan); a checkerboard for the lens bend (k₁ ≈ −0.18)
    before the next run, Daniel; the 6° bend's cause (one correction step at frames
-   4672-4673); first the page's start (its map takes ~35 s after a server start; agreed
-   steps in the plan). Wire 8's checks (refusals say why, a goto at most 3 m from the robot) are
-   still to run on the robot.
+   4672-4673).
 2. **The README's other robot tests not run yet** ("Robot tests after the data-flow
    rework", and the older ones: "Snapshots and the viewer", "Go to a point", "The map
    follows the robot", "Thin legs on the map" steps 1-2 and 4, "A slow link" steps 2-3,
@@ -66,8 +66,7 @@ step 6). Then: an agent goes through every picture of a run and saves its boxes.
 ([OBJECTS_PLAN.md](OBJECTS_PLAN.md)): `robot detect` / `robot objects` and the
 overlays; the README's "Objects from the camera" test. Camera calibrated (f 180 px,
 tilt −1.8°, before the PCB was lifted; now tilt −2.0°, f 188, fitted 12 Dec). Next: the plan's "Next phase" (bottom edge from the pixels, ToF
-distance and "ToF verified", the tilt calibrating itself). Flash PicoA: the ToF's
-position changed (3.2 cm ahead, 2.6 cm right).
+distance and "ToF verified", the tilt calibrating itself).
 
 **Built 14 Oct, waiting for its robot test:** the command API and the `robot` CLI
 ([CLI_API_PLAN.md](CLI_API_PLAN.md)). Flash both Picos (the link version went up),

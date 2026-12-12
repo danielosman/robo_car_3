@@ -23,9 +23,8 @@ disagree, the less sure one gives way.
 ## For the fresh session
 
 - **Start from [DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md)**:
-  one flash of PicoA (wire 8), then one run that tests the drift fix and collects the
-  camera data. This file is the reference for how the outline map and the pose check
-  work.
+  what is left after the run of 12 Dec (wire 8 on the robot since then). This file is
+  the reference for how the outline map and the pose check work.
 - **Truth comes from the sensors; only big, sure drift errors get fixed** (README,
   "How we work").
 - **The correction is off on the robot** (Daniel, 16 Nov: the robot doesn't need it).
@@ -281,7 +280,7 @@ tried in the simulator first, then on the stored drive.
 | C | done | The pose check: frames checked against walls, corrected poses stored, the map built with them | the same drive drawn with and without correction (`npm run sim -- loop [--no-correction]`); the error on returning to the start |
 | D | done | Removal with the two-wall rule | `npm run sim -- board-removed`: the board goes; `board-stays`: it stays with drift |
 | E | done | The page: the outline per band, toggled with the cell map, both can be on (the old step 8); everything placed by the corrected pose | the page; `robot map --png --lines`; the log's "outline map, snapshot n" lines |
-| F | done (not flashed) | The PC's correction sent to the robot after each snapshot; the robot applies it to every pose from then on; the PC turns the robot's poses back to raw odometry (firmware, wire, store) | a drive where the robot's map and the PC's agree |
+| F | done (flashed 12 Dec; correction off on the robot) | The PC's correction sent to the robot after each snapshot; the robot applies it to every pose from then on; the PC turns the robot's poses back to raw odometry (firmware, wire, store) | a drive where the robot's map and the PC's agree |
 
 How the outline is made (step A, as built):
 
@@ -790,11 +789,11 @@ on the robot was wrong:
 
 **So this can't happen silently again:**
 
-1. **Everything refused says why** (wire 8, not flashed): a refusal's reason is the
+1. **Everything refused says why** (wire 8, flashed 12 Dec, not checked on the robot yet): a refusal's reason is the
    answer's end (`out_of_range`, `busy_move`, `busy_snapshot`, `busy_bulk`; `refused`:
    not a command); the PC's answer says it in words (`answers.ts` `refusal`), for a
    turned goto also the map's point and both corrections (`corrections.ts`).
-2. **A goto's point is at most 3 m from the robot** (not flashed; Daniel, 16 Nov):
+2. **A goto's point is at most 3 m from the robot** (flashed 12 Dec; Daniel, 16 Nov):
    farther is refused, checked on the robot only; no more `limited`.
 3. Goto points stay turned by the PC's correction, the page drawn by it (Daniel, 16
    Nov: a click near the drawn robot lands right whatever the correction; the robot's

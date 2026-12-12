@@ -150,9 +150,8 @@ header). Re-run it after adding big locals and before core 1 is started.
 ### Robot tests after the data-flow rework (run once, after the last step)
 
 The rework ([doc/DATA_FLOW_PLAN.md](doc/DATA_FLOW_PLAN.md)) is built step by step
-with host tests only. PicoA last flashed 15 Nov (wire 7); wire 8 (16 Nov) is not
-flashed (`build/picoA/picoA_app.uf2` rebuilt 12 Dec). PicoB is unchanged since it was flashed (10 Nov). Flash PicoA
-(`build/picoA/picoA_app.uf2`), then these run in order
+with host tests only. PicoA was flashed 12 Dec (wire 8); PicoB is unchanged since it was
+flashed (10 Nov). These run in order
 (the robot agent runs them, DATA_FLOW_PLAN.md section 2; Daniel runs the server).
 `./robot` in `pc/robot/`, `npm start` running, the page open. Paste the terminal.
 "RAM free" is about 87 KB since step 6.
