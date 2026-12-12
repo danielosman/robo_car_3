@@ -11,7 +11,7 @@ import zlib from "node:zlib";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { COLUMN, SnapshotAssembler, grayPng, parseSnapshot, stalePictureAgeS, tileColumns, type Snapshot } from "./snapshot.ts";
+import { COLUMN, SnapshotAssembler, grayPng, parseSnapshot, readGrayPng, rgbPng, stalePictureAgeS, tileColumns, type Snapshot } from "./snapshot.ts";
 import { listBoots, listSnapshots, snapshotDetail, snapshotForPage } from "./snapshots_api.ts";
 import { CellMaps } from "./maps/cell_map.ts";
 import { loadMounting } from "./mounting.ts";
@@ -101,6 +101,8 @@ test("a grey PNG", () => {
     assert.equal(png.readUInt32BE(at + 8 + n), zlib.crc32(png.subarray(at + 4, at + 8 + n)) >>> 0);
     at += 12 + n;
   }
+  assert.deepEqual(readGrayPng(png), { width: 4, height: 3, pixels });
+  assert.throws(() => readGrayPng(rgbPng(1, 1, Buffer.from([1, 2, 3]))), /not an 8-bit grey PNG/);
 });
 
 test("stored in DuckDB, served as the page asks", { skip: !have && "run ./run_tests.sh first" }, async () => {

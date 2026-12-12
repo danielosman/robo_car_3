@@ -684,7 +684,8 @@ Node 24, TypeScript run directly; `npm start` serves http://127.0.0.1:8081/.
   odometry and a noisy ToF, through the real mapper (`npm run sim -- <scenario>`
   draws each step, a slider page); `npm run score` replays the stored drives with
   measured truth and the scenarios at several drifts, and scores the corrected pose
-  against odometry.
+  against odometry; also the heading at camera pairs (two snapshots at one place, the
+  pictures' shift the true turn: `picture_turn.ts`).
 - **`log.ts`, `live.ts`**: the one log everyone sees (the robot's text, the server's
   notes, every answer with who sent it), kept for new pages and `robot log` and
   written to a file per run in `logs/`; the robot now (status, pose, the boot, the
@@ -822,7 +823,8 @@ Node 24, TypeScript run directly; `npm start` serves http://127.0.0.1:8081/.
   turn scale learnt, removal); the correction sent and taken (`api/corrections.test.ts`,
   `correction.test.ts` with the C twin's shared sample).
 - `npm run score` in `pc/robot/`: the corrected pose against measured truth on the
-  stored drives, and the simulator at several drifts (not a pass/fail test: a change
+  stored drives, the heading against the camera at snapshot pairs taken at one place,
+  and the simulator at several drifts (not a pass/fail test: a change
   to the pose check is kept if it scores better).
 - `tools/lint.sh`: cppcheck, ESLint, tsc.
 - `tools/stack_depth.py`: worst-case stack from GCC's call graph.

@@ -5,6 +5,68 @@ dropped, and how things were fixed. Only history: how things are now is in
 [ARCHITECTURE.md](ARCHITECTURE.md), what is left in [TODO.md](TODO.md). Links in
 older entries point to the plans of their day, now in [archive/](archive/).
 
+## 13 Dec 2026: the 6° bend's cause found; the score checks the heading by the camera (no fix yet)
+
+- **How:** boot `5f73eb67` replayed from `recordings/score/5f73eb67.json` with the
+  checks logged (scripts not kept). The step is two still frames, 4672 and 4673.
+- **What was going on:** after snapshot 38 the robot turned right to 246°. Frames
+  4597-4671 are missing (the kitchen's WiFi gap). 4672 was the first still check after it.
+  The pose was then unsure by 20.7 cm and 3.6°.
+- **The WiFi gap didn't cause that doubt:** it was 20.7 cm already at frame 4522, before
+  the gap. It came from the drive across the room (snapshots 32-34, about 1 m) with a 4°
+  heading doubt and no wall to check against. The robot counts odometry itself, so lost
+  frames lose no position.
+- **What the check matched:** the ToF saw an inside corner about 80 cm away: the 45°
+  galley wall (wall 4, 1 m long, made 100 frames before) meeting the long wall (wall 2).
+  Its hits were split between the two walls, and each set lay 19-28° slanted to its wall.
+  The check moved the pose 28 cm and 3.8°, then 12 cm and 1.7° (turn scale +1.13 % to
+  −1.23 %).
+- **Why the hits got through:**
+  - The corner rule drops a hit that fits two walls. These two walls didn't meet:
+    wall 4's end was 33 cm from where their lines cross (30 cm makes a corner). So each
+    hit fit only one wall.
+  - The slant passed the gate. Wall 2's slant came mostly from one far reading (1.16 m,
+    past the corner) among hits about 12 cm off the wall. The hits spanned only 25-40 cm,
+    so their own slope spread was wide (4-10°). With the big pose doubt the gate's score
+    was 11.7 and 15.3 (limit 18).
+  - The walls disagreed because of an older offset: the first look round learnt +3.3° of
+    heading, the drives after it carried that into 15 cm of position, and later checks
+    took the heading back but not the position.
+- **The score checks the heading by the camera** (`npm run score real`). Two snapshots at
+  the same place and odometry heading (1 cm, 3°) whose pictures match: the pictures'
+  shift (`sim/picture_turn.ts`, the upright edges lined up, f 188) is the true turn
+  between them. A pair off says the corrected heading was wrong at one of the two.
+  25 pairs in the three drives. The pairs off by more than 2°:
+
+  | Pair (boot `5f73eb67`) | Camera | Odometry | Corrected |
+  |---|---|---|---|
+  | 28-29 | 0.0° | 0.0° | −2.7° |
+  | 36-40 | −0.7° | 0.0° | −6.5° |
+  | 37-39 | −1.2° | −0.4° | −6.5° |
+  | 80-82 | −0.1° | −0.2° | −2.6° |
+  | all 25 pairs, summed | — | 3.3° | 22.1° |
+
+  - `readGrayPng` (`snapshot.ts`) reads the pictures back. The score's cache keeps every
+    snapshot's last frame and the camera's f; the old caches got them added, their
+    frames kept (so the old scores stay the same). A snapshot points to its frames by
+    message number, the mapper by frame number: they differ (snapshot 39: 4675, 4698).
+- **Three fixes tried, none kept** (the end points summed: 27.2 as it is; the simulator
+  35.8, 22.5, 21.9 at 3, 1, 0.3 %):
+
+  | Change | Pairs summed | Real end points summed | Drive 3's end |
+  |---|---|---|---|
+  | none | 22.1° | 27.2 | 13.4 cm, 0.4° |
+  | drop measurements slanted more than 15° | 10.1° | 54.0 | 32.4 cm, 8.3° |
+  | skip the checks at 4672-4674 | 8.5° | 59.0 | 35.5 cm, 10.2° |
+  | drop hits more than 5 cm off their own line | 11.1° | 31.3 | 9.3 cm, 2.6° |
+  | the same, 3 cm | 10.7° | 30.0 | 8.7 cm, 2.0° |
+
+  - The line rule makes drive 1's end worse (1.9° to 5-6°) and the simulator worse at
+    every drift (3 cm: 51.3, 39.5, 23.5).
+  - One end point swings by 20 cm when a few frames change: alone it is a poor judge.
+- **Decided (Daniel):** the bend is left as it is for now, on doc/WATCH_LIST.md. Next in
+  the plan: furniture as shapes.
+
 ## 12 Dec 2026: the false tilt stops fixed: tilt_tau_s 3 s (flashed)
 
 - Boot `00eee1c8`, PicoB's tilt watch after each move (`robot picob report`):

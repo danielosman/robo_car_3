@@ -31,8 +31,10 @@ disagree, the less sure one gives way.
   The PC computes, logs and draws it.
 - **How a change to the correction is judged:** `npm run score` (`pc/robot/src/sim/score.ts`)
   replays the drives with truth (the truth table is in the script) and the simulator's
-  scenarios at turn drifts of 3, 1 and 0.3 %. Keep a change only if the real drives'
-  sum goes down and the simulator doesn't get worse. The real drives' frames are read
+  scenarios at turn drifts of 3, 1 and 0.3 %. It also scores the heading at camera pairs:
+  two snapshots at the same place and odometry heading, whose picture shift is the true
+  turn between them (`sim/picture_turn.ts`). Keep a change only if the real drives' sum and
+  the pairs' sum go down and the simulator doesn't get worse. The real drives' frames are read
   from the store once (`ROBOT_DB`; the server must not hold the database: copy it) and
   kept in `recordings/score/` (not in git).
 - **Read first:** this file; AGENTS.md; DATA_FLOW_PLAN.md sections 1-3; then

@@ -13,11 +13,12 @@ so the count shows what to build first.
 
 ## Next
 
-As of 12 Dec 2026:
+As of 13 Dec 2026:
 
-1. **What is left from the run of 12 Dec (boot 5f73eb67)**
-   ([DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md)):
-   the 6° bend's cause (one correction step at frames 4672-4673).
+1. **Furniture as shapes: the camera's objects as obstacles**
+   ([DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md),
+   [OBJECTS_PLAN.md](OBJECTS_PLAN.md)): first agree the steps with Daniel. The 6° bend
+   of 12 Dec is left as it is (WATCH_LIST.md).
 2. **The README's other robot tests not run yet** ("Robot tests after the data-flow
    rework", and the older ones: "Snapshots and the viewer", "Go to a point", "The map
    follows the robot", "Thin legs on the map" steps 1-2 and 4, "A slow link" steps 2-3,

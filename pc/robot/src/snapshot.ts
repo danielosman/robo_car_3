@@ -173,6 +173,27 @@ function png(width: number, height: number, pixels: Buffer, channels: 1 | 3): Bu
 export const grayPng = (width: number, height: number, pixels: Buffer) => png(width, height, pixels, 1);
 export const rgbPng = (width: number, height: number, pixels: Buffer) => png(width, height, pixels, 3);
 
+// A grey PNG as grayPng writes it (8 bits, rows unfiltered) back to its pixels; any other PNG is an error.
+export function readGrayPng(b: Buffer): { width: number; height: number; pixels: Buffer } {
+  let width = 0, height = 0;
+  const data: Buffer[] = [];
+  for (let at = 8; at < b.length;) {
+    const n = b.readUInt32BE(at), type = b.toString("latin1", at + 4, at + 8), body = b.subarray(at + 8, at + 8 + n);
+    if (type === "IHDR") {
+      if (body[8] !== 8 || body[9] !== 0) throw new Error("readGrayPng: not an 8-bit grey PNG");
+      width = body.readUInt32BE(0); height = body.readUInt32BE(4);
+    }
+    if (type === "IDAT") data.push(body);
+    at += 12 + n;
+  }
+  const rows = zlib.inflateSync(Buffer.concat(data)), pixels = Buffer.alloc(width * height);
+  for (let y = 0; y < height; y++) {
+    if (rows[y * (width + 1)] !== 0) throw new Error("readGrayPng: a filtered row (not one grayPng wrote)");
+    rows.copy(pixels, y * width, y * (width + 1) + 1, (y + 1) * (width + 1));
+  }
+  return { width, height, pixels };
+}
+
 // A snapshot's picture is the camera's newest frame (the firmware takes one every loop):
 // at most a frame or two old. Older than this, the camera has stopped sending (12 Dec:
 // once, until a power-up; doc/WATCH_LIST.md).

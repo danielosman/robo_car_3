@@ -52,6 +52,24 @@ the date, the boot, what was going on. Fix only when it repeats, or once the cau
   - 12 Dec 2026, boot `f735872a`: 12 turns of 30° came out 31° each by odometry (372°);
     not checked against the camera.
 
+## The pose correction turns the heading wrong at a corner
+
+- **What:** the PC's correction (correction off on the robot: only the page and the maps
+  use it) turned the heading 5.5° and moved the pose 40 cm in two still frames. The
+  camera says the robot hadn't turned (pairs 36-40 and 37-39 in `npm run score real`).
+  Walked back by snapshots 61-75. Left as it is (Daniel, 13 Dec).
+- **The cause:** the ToF saw an inside corner whose two walls on the map didn't meet
+  (33 cm apart, the corner rule needs 30), while the pose was unsure by 20 cm. The hits
+  went half to each wall, slanted 19-28° to them, and passed the gate. Details and the
+  fixes tried: CHANGELOG, 13 Dec.
+- **How it shows:** `npm run score real` marks a camera pair whose corrected turn is more
+  than 2° off the camera's. Note it if a new drive's pairs show it, or the page's
+  corrected pose jumps several degrees at a stand near a corner.
+- **Seen:**
+  - 12 Dec 2026, boot `5f73eb67`, frames 4672-4673 (the kitchen galley's corner, after
+    snapshot 38). Smaller ones in the same boot: pairs 28-29 and 80-82 (about 2.7°),
+    not looked into.
+
 - **The WiFi went quiet** (12 Dec, boot `00eee1c8`, after a tilt stop): 10 s, then 32 s
   (the server closed the link), then it came back by itself. PicoA didn't restart. Note
   it if it happens again: where the robot stood, the signal.
