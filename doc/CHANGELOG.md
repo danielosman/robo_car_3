@@ -13,7 +13,7 @@ older entries point to the plans of their day, now in [archive/](archive/).
   The wheel still zooms. The bug it fixes: a right-button pan never ended, and the next
   left click sent a goto. Not checked by hand on the page yet.
 - **Review** (a fresh agent, Daniel's guide): a press-drag-release on the map counted as
-  a click and would steer; now a click that moved more than 4 px only shows a toast.
+  a click and would steer; now a click that moved more than 4 px is ignored.
   The arrow keys didn't pan while a checkbox had focus; now only text boxes, selects and
   the timeline keep them. Stale "tilt 0°" lines in DATA_FLOW_PLAN, TODO and OBJECTS_PLAN,
   and score.ts's TRUTH comment, fixed. Kept: a fixed 10 cm step per press (Daniel).

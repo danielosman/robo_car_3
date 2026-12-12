@@ -258,11 +258,11 @@ canvas.addEventListener("pointermove", e => {
   const r = canvas.getBoundingClientRect(), [wx, wy] = toWorld(e.clientX - r.left, e.clientY - r.top);
   $("maphud").textContent = `x ${(wx * 100).toFixed(0)} cm, y ${(wy * 100).toFixed(0)} cm` + (canSteer() ? "  ·  click: go there" : "") + "  ·  arrows: pan";
 });
-// A press, a move and a release is a click too: it doesn't pan, and it mustn't steer.
+// A press, a move and a release is a click too: it mustn't steer.
 let pressedAt = null;
 canvas.addEventListener("pointerdown", e => { pressedAt = { x: e.clientX, y: e.clientY }; });
 canvas.addEventListener("click", e => {
-  if (pressedAt && Math.hypot(e.clientX - pressedAt.x, e.clientY - pressedAt.y) > 4) { toast("Dragging doesn't pan: use the arrow keys"); return; }
+  if (pressedAt && Math.hypot(e.clientX - pressedAt.x, e.clientY - pressedAt.y) > 4) return;
   const r = canvas.getBoundingClientRect(), [wx, wy] = toWorld(e.clientX - r.left, e.clientY - r.top);
   clicked(wx, wy);
 });
