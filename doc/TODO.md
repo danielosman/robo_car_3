@@ -15,12 +15,12 @@ so the count shows what to build first.
 
 As of 12 Dec 2026:
 
-1. **One run: the drift fix and the camera data**
+1. **The page's panning, then offline work on the run of 12 Dec (boot 5f73eb67)**
    ([DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md)):
-   flash PicoA once (wire 8: refusals say why, a goto at most 3 m from the robot;
-   PicoB unchanged since 10 Nov), then wire 8's checks, a drift drive whose truth is the
-   ToF, and stands for the camera's f and tilt. The agent runs it; Daniel runs the
-   server. The correction stays off on the robot (Daniel, 16 Nov).
+   pan with the arrow keys, no mouse panning (a right-button pan never ends, and the next
+   left click steers); score its end pose, fit the camera's f and tilt from its snapshots, replay it to find
+   a 6° bend in the corrected map. No robot needed. Wire 8's checks (refusals say why, a
+   goto at most 3 m from the robot) are still to run on the robot.
 2. **The README's other robot tests not run yet** ("Robot tests after the data-flow
    rework", and the older ones: "Snapshots and the viewer", "Go to a point", "The map
    follows the robot", "Thin legs on the map" steps 1-2 and 4, "A slow link" steps 2-3,
@@ -491,9 +491,8 @@ speed, so that a blip causes only a small twitch. (Not answered.)
 
 **Viewer (the snapshots)**
 Daniel's notes after the first run (12 Oct), to do together:
-- **Pan with the arrow keys**, not the mouse. The right button opens the browser's
-  menu ("Save image as…") on the map: no menu on the map, and panning by the
-  arrows (the left-button drag can stay or go).
+- **Pan with the arrow keys**, not the mouse; no left drag either (Daniel, 12 Dec): now
+  item 1 of [DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md).
 - **`v` is missing on the page**: the keyboard only passes the keys that have
   buttons, and `v` (camera features) has none. Add a button (Print: v features), or
   pass every key the robot knows.

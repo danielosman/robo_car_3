@@ -5,6 +5,31 @@ dropped, and how things were fixed. Only history: how things are now is in
 [ARCHITECTURE.md](ARCHITECTURE.md), what is left in [TODO.md](TODO.md). Links in
 older entries point to the plans of their day, now in [archive/](archive/).
 
+## 12 Dec 2026: the drift and camera run (boot 5f73eb67)
+
+- **Done:** PicoA flashed with `main` of 12 Dec. One run through the living room and the
+  kitchen, the agent at the CLI and Daniel out of the room. 195 snapshots, all moves at
+  most 30° or 50 cm (Daniel's rule for this run), correction off on the robot.
+  - It started with a look round (12 × r30). Then camera stands facing a bookshelf wall
+    at about 120, 90, 60 cm, the kitchen with a look round, the dining table from both
+    sides, the sofa side, the balcony bay, the back wall and the office corner. Then back
+    to the start.
+  - Not done from the old plan: the wire 8 checks, the 1 m square and the box stands.
+    Daniel asked for the whole room instead.
+- **Happened:** one 10 s WiFi gap in the kitchen (a rotate answered "no answer" but
+  ran). The robot stopped before obstacles six times, mostly at dining chair legs, and
+  was driven round each. One wrong-way turn by the agent put it near the window wall;
+  it backed out.
+- **Result, drift:** truth at the end x −7, y −16 (Daniel's tape), heading +5° (Daniel;
+  the camera says 4.6°). Odometry was off by 17.3 cm and 5.6°, the PC's corrected pose
+  by 13.5 cm and 0.4° (13 cm too far right). Not big and sure: no fix.
+- **Result, maps:** the room has 45° walls (a balcony bay, a kitchen galley). The PC's
+  walls find them. In its corrected frame the right and back walls meet at about 83°,
+  against 89° by odometry: a lead (the plan). Furniture with legs gives no shapes.
+- **Drawn:** `doc/room_outline_12dec.svg`, walls and 13 objects by hand from the ToF
+  points (odometry poses) and the pictures, with a 1 m scale.
+- What is left: [DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md).
+
 ## 12 Dec 2026: the outline map's open review points cleared; the next run planned
 
 - **Decided (Daniel):** truth comes from the sensors; a hand measurement is a rough
