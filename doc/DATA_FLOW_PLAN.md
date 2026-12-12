@@ -411,8 +411,8 @@ then the agent runs the tests via `./robot` (section 2).
 
 ## 14. Open questions for Daniel
 
-1. **Camera:** f 188 and tilt 0° are not measured since the lift (calibrate later).
-2. **Outline map:** [OUTLINE_MAP_PLAN.md](OUTLINE_MAP_PLAN.md), "Open for Daniel": the
-   data drives with measured truth.
-3. **Step 9's robot part** is still due: flash wire 8, then the README's robot tests
-   (the drop and hole tests not done yet).
+1. **Camera:** f 188 and tilt 0° are not measured since the lift: their data in the
+   next run ([DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md)).
+2. **Outline map:** the drift drive in the same run, its truth from the ToF.
+3. **Step 9's robot part** is still due: flash wire 8 (the same run), then the README's
+   robot tests (the drop and hole tests not done yet).

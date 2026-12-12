@@ -3,7 +3,9 @@
 // every frame that sees them again.
 //   walls.see(frame, pose, doubt, sights)   one frame's hits (one band's) on the walls:
 //                                           each wall seen moves towards them; its sightings
-//   walls.measure(...), walls.apply(...)    the same in two halves, so the pose can take its share between (pose_check.ts)
+//   walls.checkPose(frame, pose, sights, { still, stand })  with the pose check: the frame's hits check the
+//                                           pose (still frames only) and the walls take their share; the pose placed
+//   walls.measure(...), walls.apply(...)    checkPose's two halves (the pose takes its share between, pose_check.ts)
 //   walls.found(edges, frame, pose, doubt, sights)  new walls where the outline has a wall edge on no known wall:
 //                                           the line through this frame's hits along it
 //   walls.seenThrough(frame, sights, fixed)  walls the frame saw through while the pose was well
@@ -97,11 +99,42 @@ export const between = (a: number, b: number) => { const d = halfTurn(a - b); re
 // The across spread² a wall's own doubt gives at `u` along it.
 const wallVar = (w: Wall, u: number) => w.cov[0] + 2 * u * w.cov[1] + u * u * w.cov[2];
 
-// The wall's middle moved `s` along it: its offset across there is offset + s·direction.
-function recentred(w: Wall, s: number): void {
-  const [dx, dy] = dir(w), [nn, nt, tt] = w.cov;
-  w.x += s * dx; w.y += s * dy;
-  w.cov = [nn + 2 * s * nt + s * s * tt, nt + s * tt, tt];
+// How sure the walls are, of two kinds. Alone (the bands that don't check the pose, and
+// Mapper({ correct: false })): each wall its own covariance, plus the surest pose it was
+// seen from (priorOf). Joint: the pose check (pose_check.ts) keeps one covariance over the
+// pose and the walls, and each wall's `cov` is a copy of its part, made fresh by sync().
+interface Doubts {
+  readonly check: PoseCheck | null;                                   // the joint kind's
+  added(w: Wall, pose: Pose, doubt: PoseDoubt, own: Wall["cov"]): void; // a new wall, its own doubt and the pose's
+  seen(w: Wall, doubt: PoseDoubt): void;                               // a sighting from a pose this sure
+  recentred(w: Wall, s: number): void;                                 // its middle moved s along it
+  removed(w: Wall): void;
+  sync(walls: readonly Wall[]): void;
+}
+
+const alone: Doubts = {
+  check: null,
+  added(w, pose, doubt, own) {
+    const [pa, pc, pd] = lineDoubt(doubt, -coords(w, pose.x, pose.y).u);
+    w.cov = [own[0] + pa, pc, own[2] + pd];
+    w.surest = doubt;
+  },
+  seen(w, doubt) { w.surest = { xyM: Math.min(w.surest.xyM, doubt.xyM), yawRad: Math.min(w.surest.yawRad, doubt.yawRad) }; },
+  // Its offset across at the new middle is offset + s·direction.
+  recentred(w, s) { const [nn, nt, tt] = w.cov; w.cov = [nn + 2 * s * nt + s * s * tt, nt + s * tt, tt]; },
+  removed() {},
+  sync() {},
+};
+
+function joint(check: PoseCheck): Doubts {
+  return {
+    check,
+    added(w, pose, _doubt, own) { check.added(w, pose, own); w.cov = check.covOf(w); w.surest = NO_DOUBT; },
+    seen() {},
+    recentred(w, s) { check.recentred(w, s); w.cov = check.covOf(w); },
+    removed(w) { check.removed(w); },
+    sync(walls) { for (const w of walls) w.cov = check.covOf(w); },
+  };
 }
 
 // A wall's whole doubt, as a covariance like `cov`: the filter's own and the surest pose's.
@@ -127,12 +160,12 @@ export class Walls {
   private walls: Wall[] = [];
   private next = 1;
   private renamed = new Map<number, number>(); // a wall merged into another: its number, the other's
-  // The pose check (pose_check.ts), if these walls check the pose: then it keeps how sure
-  // each wall is, together with the pose, and `cov` is a copy of the wall's part.
-  private readonly check: PoseCheck | null;
+  // With a pose check (these walls check the pose) the joint kind, else alone.
+  private readonly doubts: Doubts;
   private readonly band: Band;
+  private touched = { frame: -1, walls: new Set<Wall>() };  // the walls see() or checkPose() of a frame gave a hit, even one (seenThrough)
 
-  constructor(band: Band, check: PoseCheck | null = null) { this.band = band; this.check = check; }
+  constructor(band: Band, check: PoseCheck | null = null) { this.band = band; this.doubts = check ? joint(check) : alone; }
 
   all(): readonly Wall[] { return this.walls; }
 
@@ -143,15 +176,45 @@ export class Walls {
 
   // One frame's hits on the walls, each wall moved by its own share (the pose isn't corrected).
   see(frame: number, pose: Pose, doubt: PoseDoubt, sights: Sight[]): Sighting[] {
-    const ms = this.measure(pose, doubt, sights), changes = wallsAlone(doubt, ms);
+    const ms = this.measured(frame, pose, doubt, sights), changes = wallsAlone(doubt, ms);
     return this.apply(frame, pose, doubt, ms, new Map(ms.map((m, k) => [m.wall, changes[k]])));
   }
 
+  // With the pose check: the frame's hits on the walls check the pose, the walls take
+  // their share (one Kalman step), and the hits and ends seen move with the pose. Only a
+  // still frame checks the pose: one taken moving lags and smears on the robot
+  // (doc/OUTLINE_MAP_PLAN.md, "How the pose is checked"), so its hits only lengthen the
+  // walls and place their ends, those not too far off. stand: still frames of one stand,
+  // each counting 1/stand. Gives the pose placed, the walls it was checked against, the sightings.
+  checkPose(frame: number, pose: Pose, sights: Sight[], options: { still: boolean; stand: number }): { pose: Pose; by: Wall[]; sightings: Sighting[] } {
+    const check = this.doubts.check;
+    if (!check) throw new Error("checkPose: these walls don't check the pose");
+    const before = check.doubt(), ms = this.measured(frame, pose, before, sights);
+    if (!ms.length) return { pose, by: [], sightings: [] };
+    const result = options.still ? check.check(ms, options.stand)
+      : { pose: [0, 0, 0], walls: new Map<Wall, WallChange>(), used: check.near(ms).map(m => ({ ...m, z: [], hw: [], hp: [], r: [] })) };
+    const [dx, dy, dYaw] = result.pose, placed = { x: pose.x + dx, y: pose.y + dy, yaw: pose.yaw + dYaw };
+    // The hits and ends seen move with the pose: turned about it, then shifted.
+    const c = Math.cos(dYaw), sn = Math.sin(dYaw);
+    const moved = (x: number, y: number): [number, number] =>
+      [placed.x + c * (x - pose.x) - sn * (y - pose.y), placed.y + sn * (x - pose.x) + c * (y - pose.y)];
+    const used = result.used.map(m => ({ ...m, hits: m.hits.map(([x, y]) => moved(x, y)),
+                                         ends: m.ends.map(e => { const [x, y] = moved(e.x, e.y); return { ...e, x, y }; }) }));
+    const by = result.used.filter(m => m.z.length).map(m => m.wall);
+    return { pose: placed, by, sightings: this.apply(frame, placed, before, used, result.walls) };
+  }
+
+  // measure() for frame `frame`, keeping which walls it hit (seenThrough asks for that frame's).
+  private measured(frame: number, pose: Pose, doubt: PoseDoubt, sights: Sight[]): Measurement[] {
+    const ms = this.measure(pose, doubt, sights);
+    this.touched = { frame, walls: this.lastTouched };
+    return ms;
+  }
+  private lastTouched = new Set<Wall>();
+
   // The frame's hits on each wall (each hit on the wall it fits best, if any), as one
   // measurement a wall: their middle across it and, if they span enough, their slope.
-  // lengthenOnly: the hits only lengthen the walls and place their ends; they measure nothing
-  // (a frame taken moving: mapper.ts checks the pose on still frames only).
-  measure(pose: Pose, doubt: PoseDoubt, sights: Sight[], options: { lengthenOnly?: boolean } = {}): Measurement[] {
+  measure(pose: Pose, doubt: PoseDoubt, sights: Sight[]): Measurement[] {
     const taken = new Map<Wall, Taken[]>();
     for (const s of sights) {
       if (!s.hit) continue;
@@ -179,10 +242,8 @@ export class Walls {
       const best = fits.reduce((a, b) => (beyond(b) < beyond(a) ? b : a));
       taken.set(best.w, [...(taken.get(best.w) ?? []), best.t]);
     }
-    return [...taken].filter(([, hits]) => hits.length >= MIN_HITS).map(([w, hits]) => {
-      const m = { ...measured(w, hits, pose), ends: endsSeen(w, hits, sights, this.band) };
-      return options.lengthenOnly ? { ...m, z: [], hw: [], hp: [], r: [] } : m;
-    });
+    this.lastTouched = new Set(taken.keys());
+    return [...taken].filter(([, hits]) => hits.length >= MIN_HITS).map(([w, hits]) => ({ ...measured(w, hits, pose), ends: endsSeen(w, hits, sights, this.band) }));
   }
 
   // The walls moved by their changes (pose_check.ts: those measured, and with the pose
@@ -197,9 +258,11 @@ export class Walls {
     }
     const out = ms.map(m => {
       const w = m.wall;
-      if (!this.check) w.surest = { xyM: Math.min(w.surest.xyM, doubt.xyM), yawRad: Math.min(w.surest.yawRad, doubt.yawRad) };
-      // Lengthen it to the hits beyond its ends; then each end seen moves by its share.
+      this.doubts.seen(w, doubt);
+      // Lengthen it to the hits beyond its ends (an end they push out was that far off: at least
+      // that unsure); then each end seen moves by its share.
       const us = m.hits.map(([x, y]) => coords(w, x, y).u), ends = [Math.min(-w.halfM, ...us), Math.max(w.halfM, ...us)];
+      w.endSd = [Math.max(w.endSd[0], -w.halfM - ends[0]), Math.max(w.endSd[1], ends[1] - w.halfM)];
       for (const e of m.ends) {
         const k = e.side < 0 ? 0 : 1, gain = w.endSd[k] ** 2 / (w.endSd[k] ** 2 + e.sd ** 2);
         ends[k] += gain * (coords(w, e.x, e.y).u - ends[k]);
@@ -223,7 +286,8 @@ export class Walls {
   }
 
   // Two walls at more than CORNER_RAD to each other whose ends are both within CORNER_M of
-  // where their lines cross meet there: a corner, placed by both lines.
+  // where their lines cross meet there: a corner, placed by both lines. Each end goes there
+  // only if the other line places it surer than the end is.
   private corners(): void {
     this.sync();
     for (const a of this.walls)
@@ -235,23 +299,24 @@ export class Walls {
         const na = near(a), nb = near(b);
         if (na.off > CORNER_M || nb.off > CORNER_M) continue;
         for (const [w, n, other] of [[a, na, b], [b, nb, a]] as const) {
+          const sd = Math.sqrt(other.cov[0]) / Math.sin(between(a.angle, b.angle));
+          if (sd > w.endSd[n.k]) continue;
           const ends = [-w.halfM, w.halfM];
           ends[n.k] = n.u;
-          w.endSd[n.k] = Math.min(w.endSd[n.k], Math.sqrt(other.cov[0]) / Math.sin(between(a.angle, b.angle)));
+          w.endSd[n.k] = sd;
           this.setEnds(w, ends[0], ends[1]);
         }
       }
   }
 
-  // With the pose check, each wall's cov is a copy of its part of the check's covariance:
-  // made fresh before every read inside Walls (merge, corners) and after every change.
-  private sync(): void {
-    if (this.check) for (const w of this.walls) w.cov = this.check.covOf(w);
-  }
+  // Each wall's cov made fresh (the joint kind) before every read inside Walls (merge, corners) and after every change.
+  private sync(): void { this.doubts.sync(this.walls); }
 
+  // The wall's middle moved `s` along it.
   private recentre(w: Wall, s: number): void {
-    recentred(w, s);
-    if (this.check) { this.check.recentred(w, s); w.cov = this.check.covOf(w); }
+    const [dx, dy] = dir(w);
+    w.x += s * dx; w.y += s * dy;
+    this.doubts.recentred(w, s);
   }
 
   // New walls where the outline has a wall edge on no known wall. With the pose check, the
@@ -261,16 +326,13 @@ export class Walls {
     const made: Wall[] = [];
     for (const e of edges) {
       if (e.kind !== "wall" || e.wall || this.walls.some(w => this.covers(w, e))) continue;
-      const line = this.check ? fitted(e, sights) : { x: (e.ax + e.bx) / 2, y: (e.ay + e.by) / 2, angle: Math.atan2(e.by - e.ay, e.bx - e.ax),
+      const line = this.doubts.check ? fitted(e, sights) : { x: (e.ax + e.bx) / 2, y: (e.ay + e.by) / 2, angle: Math.atan2(e.by - e.ay, e.bx - e.ax),
                                                       halfM: Math.hypot(e.bx - e.ax, e.by - e.ay) / 2, moving: false };
       if (!line) continue;
-      const w: Wall = { number: this.next++, x: line.x, y: line.y, angle: line.angle, halfM: line.halfM, endSd: [NEW_END_SD_M, NEW_END_SD_M], cov: [0, 0, 0], surest: this.check ? NO_DOUBT : doubt, sightings: 0, firstFrame: frame, lastFrame: frame, through: 0 };
+      const w: Wall = { number: this.next++, x: line.x, y: line.y, angle: line.angle, halfM: line.halfM, endSd: [NEW_END_SD_M, NEW_END_SD_M], cov: [0, 0, 0], surest: NO_DOUBT, sightings: 0, firstFrame: frame, lastFrame: frame, through: 0 };
       // Its own doubt (its hits lie within a few cm of it; more while moving: they smear), and the pose's it was seen from.
       const sd = line.moving ? NEW_MOVING_SD_M : NEW_SD_M, own: Wall["cov"] = [sd ** 2, 0, (sd / w.halfM) ** 2];
-      if (this.check) { this.check.added(w, pose, own); w.cov = this.check.covOf(w); } else {
-        const [pa, pc, pd] = lineDoubt(doubt, -coords(w, pose.x, pose.y).u);
-        w.cov = [own[0] + pa, pc, own[2] + pd];
-      }
+      this.doubts.added(w, pose, doubt, own);
       this.walls.push(w);
       made.push(w);
     }
@@ -283,16 +345,18 @@ export class Walls {
   // The frame (its sights placed by the corrected pose) against each wall the pose is well
   // fixed without (fixed(wall): the mapper's rule). Otherwise seeing through a wall may be
   // the pose's error, and the frame says nothing about it (doc/OUTLINE_MAP_PLAN.md, idea 3).
-  // A wall hit this frame is not seen through. Gives the walls removed.
+  // A wall hit this frame is not seen through: by a sighting (which starts the count again),
+  // or by a hit or two on it (which only keep this frame from counting: the walls this frame's
+  // see() or checkPose() gave a hit). Gives the walls removed.
   seenThrough(frame: number, sights: Sight[], fixed: (w: Wall) => boolean): Wall[] {
     const gone: Wall[] = [];
     for (const w of this.walls) {
-      if (w.lastFrame === frame || !fixed(w)) continue;
+      if (w.lastFrame === frame || (this.touched.frame === frame && this.touched.walls.has(w)) || !fixed(w)) continue;
       if (sights.filter(s => crosses(w, s, this.band)).length < THROUGH_SIGHTS) continue;
       if (++w.through >= REMOVE_FRAMES) gone.push(w);
     }
     if (!gone.length) return gone;
-    for (const w of gone) this.check?.removed(w);
+    for (const w of gone) this.doubts.removed(w);
     this.walls = this.walls.filter(w => !gone.includes(w));
     this.sync();
     return gone;
@@ -329,7 +393,7 @@ export class Walls {
       const first = ends.reduce((p, q) => (q.u < p.u ? q : p)), last = ends.reduce((p, q) => (q.u > p.u ? q : p));
       const from = first.u, to = last.u;
       keep.endSd = [first.sd, last.sd];
-      this.check?.removed(other);
+      this.doubts.removed(other);
       this.recentre(keep, (from + to) / 2);
       Object.assign(keep, { number: a.number, halfM: (to - from) / 2, sightings: a.sightings + b.sightings, through: Math.min(a.through, b.through),
                             surest: { xyM: Math.min(a.surest.xyM, b.surest.xyM), yawRad: Math.min(a.surest.yawRad, b.surest.yawRad) },

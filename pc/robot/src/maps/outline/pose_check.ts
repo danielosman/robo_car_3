@@ -11,8 +11,12 @@
 //     check.removed(wall), check.recentred(wall, s)   a wall merged away; a wall's middle moved along it
 //     check.check(measurements, n)    the pose's change and every wall's that put the hits back on the walls;
 //                                     a measurement too far off is left out; n: frames of one stand, each counting 1/n
+//     check.near(measurements)        those not too far off (the gate check() uses)
 //     check.turnScale()               the turn scale's error learnt so far (0.013: turns 1.3 % larger than odometry's)
 //     check.doubt(), check.covOf(wall)
+//     check.mark(), check.sinceMark()  the doubt odometry alone added to the pose since the mark
+//                                     (how long the pose stays well fixed, mapper.ts fixedWithout)
+// Without walls checking it (Mapper({ correct: false })) it is the pose's doubt as odometry alone gives it.
 // A measurement says z = hw·(wall's change) − hp·(pose's change) + noise: a wall moved
 // towards the hits, or the pose moved so that the hits land on the wall.
 // Why one covariance over all: a wall placed from an unsure pose is off by the pose's
@@ -57,8 +61,11 @@ export class PoseCheck {
   private walls: Wall[] = [];  // the state: the pose's change (x, y, yaw), the turn scale's error, then each wall's (offset, turn)
   private P: Matrix = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, TURN_SCALE_SD ** 2]];
   private scale = 0;  // the turn scale's error learnt so far: a turn is truly (1 + scale) times odometry's
+  private sinceFix = { xy: 0, yaw: 0 };  // the variance odometry's moves added to the pose since mark() (checks not counted)
 
   turnScale(): number { return this.scale; }
+  mark(): void { this.sinceFix = { xy: 0, yaw: 0 }; }
+  sinceMark(): PoseDoubt { return { xyM: Math.sqrt(Math.max(0, this.sinceFix.xy)), yawRad: Math.sqrt(Math.max(0, this.sinceFix.yaw)) }; }
   doubt(): PoseDoubt { return { xyM: Math.sqrt(Math.max(this.P[0][0], this.P[1][1], 0)), yawRad: Math.sqrt(Math.max(this.P[2][2], 0)) }; }
   covOf(w: Wall): Wall["cov"] { const i = this.at(w); return [this.P[i][i], this.P[i][i + 1], this.P[i + 1][i + 1]]; }
   private at(w: Wall): number { const k = this.walls.indexOf(w); if (k < 0) throw new Error(`wall ${w.number} is not checked`); return POSE + 2 * k; }
@@ -76,11 +83,15 @@ export class PoseCheck {
     // An error in the heading turns the way driven: the position is off across it. An error
     // in the turn scale turns the heading by that fraction of the turn.
     const turn = Math.atan2(Math.sin(to.yaw - from.yaw), Math.cos(to.yaw - from.yaw)), driven = Math.hypot(to.x - from.x, to.y - from.y);
+    const before = [this.P[0][0], this.P[1][1], this.P[2][2]];
     this.transform([0, 1, 2, 3], [[1, 0, -(to.y - from.y), 0], [0, 1, to.x - from.x, 0], [0, 0, 1, turn], [0, 0, 0, 1]]);
     const xy = XY_PER_SQRT_RAD ** 2 * Math.abs(turn) + XY_PER_SQRT_M ** 2 * driven;
     this.P[0][0] += xy; this.P[1][1] += xy;
     this.P[2][2] += YAW_PER_SQRT_RAD ** 2 * Math.abs(turn) + YAW_PER_SQRT_M ** 2 * driven;
     this.P[3][3] += TURN_SCALE_PER_SQRT_RAD ** 2 * Math.abs(turn);
+    // With their sign: a turn back takes off what the turn there added (the turn scale's part).
+    this.sinceFix.xy += Math.max(this.P[0][0] - before[0], this.P[1][1] - before[1]);
+    this.sinceFix.yaw += this.P[2][2] - before[2];
     return turn * this.scale;
   }
 
@@ -108,24 +119,9 @@ export class PoseCheck {
   // pose's, the wall's and the hits' doubt together) are left out: a thing moved or a
   // corner's other wall. Gives what was used.
   check(ms: Measurement[], stand = 1): { pose: [number, number, number]; walls: Map<Wall, WallChange>; used: Measurement[] } {
-    const n = this.P.length, rowsOf = (m: Measurement) => {
-      const i = this.at(m.wall);
-      return m.z.map((_, r) => {
-        const row = new Array<number>(n).fill(0);
-        m.hp[r].forEach((v, j) => { row[j] = -v; });
-        row[i] = m.hw[r][0]; row[i + 1] = m.hw[r][1];
-        return row;
-      });
-    };
-    const used = ms.filter(m => {
-      if (!m.z.length) return true; // it only lengthens the wall
-      const G = rowsOf(m), S = G.map((a, r) => G.map((b, c) => a.reduce((s, v, i) => s + v * this.P[i].reduce((t, p, j) => t + p * b[j], 0), 0) + m.r[r][c]));
-      const far = S.length === 1 ? m.z[0] ** 2 / S[0][0]
-        : (S[1][1] * m.z[0] ** 2 - 2 * S[0][1] * m.z[0] * m.z[1] + S[0][0] * m.z[1] ** 2) / (S[0][0] * S[1][1] - S[0][1] ** 2);
-      return far <= OFF_SDS ** 2 * m.z.length;
-    });
+    const used = this.near(ms);
     if (!used.some(m => m.z.length)) return { pose: [0, 0, 0], walls: new Map(), used };
-    const G = used.flatMap(rowsOf), z = used.flatMap(m => m.z);
+    const G = used.flatMap(m => this.rowsOf(m)), z = used.flatMap(m => m.z);
     // The hits' own noise: each measurement's block on the diagonal.
     const R: Matrix = z.map(() => new Array<number>(z.length).fill(0));
     let at = 0;
@@ -137,5 +133,26 @@ export class PoseCheck {
     const walls = new Map<Wall, WallChange>();
     this.walls.forEach((w, k) => walls.set(w, { change: [change[POSE + 2 * k], change[POSE + 1 + 2 * k]], cov: this.covOf(w) }));
     return { pose: [change[0], change[1], change[2]], walls, used };
+  }
+
+  near(ms: Measurement[]): Measurement[] {
+    return ms.filter(m => {
+      if (!m.z.length) return true; // it only lengthens the wall
+      const G = this.rowsOf(m), S = G.map((a, r) => G.map((b, c) => a.reduce((s, v, i) => s + v * this.P[i].reduce((t, p, j) => t + p * b[j], 0), 0) + m.r[r][c]));
+      const far = S.length === 1 ? m.z[0] ** 2 / S[0][0]
+        : (S[1][1] * m.z[0] ** 2 - 2 * S[0][1] * m.z[0] * m.z[1] + S[0][0] * m.z[1] ** 2) / (S[0][0] * S[1][1] - S[0][1] ** 2);
+      return far <= OFF_SDS ** 2 * m.z.length;
+    });
+  }
+
+  // A measurement's rows of G over the whole state (the pose's part negated: hp).
+  private rowsOf(m: Measurement): number[][] {
+    const n = this.P.length, i = this.at(m.wall);
+    return m.z.map((_, r) => {
+      const row = new Array<number>(n).fill(0);
+      m.hp[r].forEach((v, j) => { row[j] = -v; });
+      row[i] = m.hw[r][0]; row[i + 1] = m.hw[r][1];
+      return row;
+    });
   }
 }

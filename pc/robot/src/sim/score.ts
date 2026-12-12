@@ -17,7 +17,9 @@ import { SCENARIOS, run } from "./scenarios.ts";
 import { MEASURED_DRIFT } from "./drive.ts";
 
 const DEG = Math.PI / 180;
-// Daniel's measurements (cm, degrees left; the start pose is 0, 0, 0): at a snapshot's last frame.
+// The end poses to score against (cm, degrees left; the start pose is 0, 0, 0): at a snapshot's last frame.
+// These three are Daniel's hand measurements of 15 Nov, a rough check only: from now on the truth comes
+// from the ToF (the same wall seen at the start and the end, doc/DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md).
 const TRUTH = [
   { boot: "0a203718", snapshot: 14, name: "drive 1, after the look round", x: 0, y: 0, yawDeg: 18 },
   { boot: "0a203718", snapshot: 34, name: "drive 1, end", x: 15.5, y: -0.5, yawDeg: 0 },

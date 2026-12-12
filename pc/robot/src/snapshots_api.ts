@@ -86,11 +86,11 @@ export function mapViewOfCells(v: CellMapView, robot: Pose | null, path: MapView
 }
 
 // The PC's cell map at a snapshot: the boot's frames that came before it, the snapshot's
-// pose, the path since power-up.
+// pose, the path since power-up (both corrected, as the frames are placed; raw odometry without a placement).
 export async function cellMapAt(store: Store, maps: CellMaps, boot: string, sequence: number): Promise<MapView | null> {
   if (!BOOT.test(boot) || !Number.isInteger(sequence)) throw new Error("not a snapshot");
   const at = await maps.viewAtSnapshot(boot, sequence);
-  return at && mapViewOfCells(at.view, at.pose, await store.path(boot, sequence));
+  return at && mapViewOfCells(at.view, at.pose, at.path ?? await store.path(boot, sequence));
 }
 
 // A snapshot for the page: snapshotDetail, each zone with its reading in the world (x, y,

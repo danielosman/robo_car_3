@@ -2,7 +2,7 @@
 // zone's reading placed in the world with the boot's mounting (hand-computed cases); a
 // boot's map at a snapshot built from the frames stored before it: a wall ahead, a drive
 // stopped by the robot's own rule, the whole-house tiles once the robot has gone far,
-// back in time and forward again, the same after the server starts again. Run with `npm test`.
+// back in time and forward again, the same after the server starts again; a failing placement says so. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -114,3 +114,13 @@ test("a boot's map at a snapshot: a wall ahead, a drive stopped; tiles; back in 
 test("an unknown boot: an error", () => withStore(async (_store, maps) => {
   await assert.rejects(maps.rays("00000000", frame(1, 500)), /no boot 00000000/);
 }));
+
+test("placed by an outline map that fails: the read fails and says why", async () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), "robocar-cellmap-"));
+  const { store } = await storeWithSnapshots(directory), boot = (await store.query("SELECT boot_id FROM snapshots LIMIT 1"))[0].boot_id as string;
+  const maps = new CellMaps(store);
+  maps.placeBy({ placement: () => Promise.reject(new Error("a bug")) });
+  try {
+    await assert.rejects(maps.viewAtSnapshot(boot, 1), /placed by the outline map, which failed: a bug/);
+  } finally { maps.close(); rmSync(directory, { recursive: true, force: true }); }
+});

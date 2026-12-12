@@ -150,7 +150,7 @@ header). Re-run it after adding big locals and before core 1 is started.
 
 The rework ([doc/DATA_FLOW_PLAN.md](doc/DATA_FLOW_PLAN.md)) is built step by step
 with host tests only. PicoA last flashed 15 Nov (wire 7); wire 8 (16 Nov) is not
-flashed. PicoB is unchanged since it was flashed (10 Nov). Flash PicoA
+flashed (`build/picoA/picoA_app.uf2` rebuilt 12 Dec). PicoB is unchanged since it was flashed (10 Nov). Flash PicoA
 (`build/picoA/picoA_app.uf2`), then these run in order
 (the robot agent runs them, DATA_FLOW_PLAN.md section 2; Daniel runs the server).
 `./robot` in `pc/robot/`, `npm start` running, the page open. Paste the terminal.
@@ -316,11 +316,13 @@ and drives only onto floor it has seen). Robot on the floor, a room around it:
    --png --lines`): one closed outline per band round the floor seen, walls brighter
    the surer they are; `robot walls` lists them. The log has "outline map, snapshot
    n: pose corrected by ..." after each snapshot.
-3. A measured drive (the correction off, as by default): a tape mark at the start; a
-   look round, a 1 m square turning left (each corner `r30` four times, then `r-30`:
-   90° with a look past it, Daniel's rule), back to the start.
-   Daniel measures forward, sideways and heading at the end; the agent adds it to
-   `TRUTH` in `pc/robot/src/sim/score.ts` and runs `npm run score`.
+3. A drift drive (the correction off, as by default): start facing a flat wall 80-100
+   cm away, `robot snap`; a look round, a 1 m square turning left (each corner `r30`
+   four times, then `r-30`: 90° with a look past it, Daniel's rule), `g0,0`, `rotate
+   0`, `robot snap`. The truth is the wall in the start and end ToF frames (its
+   distance and angle); a tape mark is a rough check only. The agent adds it to
+   `TRUTH` in `pc/robot/src/sim/score.ts` and runs `npm run score`
+   ([doc/DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](doc/DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md)).
 4. Only if Daniel wants the correction on the robot: `robot config correct on`, then
    after each "correction sent" the robot's `robot status` pose equals the page's
    robot to 1 cm and 0.5°; `robot config correct off` again.
@@ -821,6 +823,11 @@ Local reference links assume this layout (this repo is `~/code/robo_car_3`):
 - **A step:** read the code it changes (and the archived plan part, if there is
   one); host tests first where they make sense; `./run_tests.sh` and
   `tools/lint.sh` stay green; build.
+- **Truth comes from the sensors** (Daniel, 12 Dec). Where a robot test needs to know
+  where the robot truly is, a hard reading (the ToF seeing the same wall before and
+  after) beats a hand measurement, which is a rough check only. Each run differs a little
+  (battery, dust on the floor, worn wheels): errors of 1-2 % are not worth fixing on a
+  few runs; only big, sure ones.
 - **Robot tests only when a step changes what the robot does** or needs the
   robot's numbers. A pure refactor is checked by the host tests (same output before
   and after) and rides along with the next robot test. Hand Daniel the steps in the

@@ -852,7 +852,7 @@
         "what": "each zone placed in the world by the robot's own geometry (tof_rays in the helper)",
         "bytes": 2112,
         "path": "pc/robot/src/maps/outline/index.ts",
-        "code": "await this.cellMaps.rays(boot, frame)"
+        "code": "await this.rays.rays(boot, frame)"
       },
       {
         "change": "turn",
@@ -861,7 +861,7 @@
         "what": "each zone as a flat wedge: free up to where it ended, its hit, its heights, how sure",
         "dto": "pc.outline.Sight",
         "path": "pc/robot/src/maps/outline/index.ts",
-        "code": "sightsOf(frame, await this.cellMaps.rays(boot, frame), t.zoneRad)"
+        "code": "sightsOf(frame, await this.rays.rays(boot, frame), t.zoneRad)"
       },
       {
         "change": "turn",

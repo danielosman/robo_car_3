@@ -155,10 +155,10 @@ export const READS: Record<string, Read> = {
       if (flags.has("png")) {
         const name = `${id.sequence}${withLines ? (withCells ? "-lines" : "-lines-only") : ""}.png`;
         const file = path.join(ctx.recordingsDirectory, "map", ctx.bootFolders.folderForBoot(id.boot), name);
-        const outline = await ctx.outlines.at(id.boot, id.sequence);
-        if (!outline) throw new ReadError(`snapshot ${id.sequence} has no outline map`);
+        const outline = withLines ? await ctx.outlines.at(id.boot, id.sequence) : null;
+        if (withLines && !outline) throw new ReadError(`snapshot ${id.sequence} has no outline map`);
         await mkdir(path.dirname(file), { recursive: true });
-        await writeFile(file, mapPng({ ...map, robot: outline.robot, path: outline.path }, { cells: withCells, outlines: withLines ? outline.bands : [] }));
+        await writeFile(file, mapPng(map, { cells: withCells, outlines: outline?.bands ?? [] }));
         return { snapshot: id.sequence, map: "pc", file };
       }
       const w = map.window, r = map.robot, n = w.cellsX * w.cellsY;

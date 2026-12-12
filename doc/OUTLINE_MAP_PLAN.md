@@ -2,7 +2,8 @@
 
 Agreed in general by Daniel on 11 Nov; steps S (the simulator), A (the outline), B
 (the walls), C (the pose check), D (removal), E (the page) and F (the correction sent
-to the robot) are built; a real drive is left. It follows the line map
+to the robot) are built and driven (15 Nov); the reviews' open points were cleared on 12
+Dec. **The next run is [DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md).** It follows the line map
 ([LINE_MAP_PLAN.md](LINE_MAP_PLAN.md), step 7 of [DATA_FLOW_PLAN.md](DATA_FLOW_PLAN.md)),
 which Daniel looked at and found is not what he wants: loose lines, too few of them.
 
@@ -21,23 +22,14 @@ disagree, the less sure one gives way.
 
 ## For the fresh session
 
-- **First, remind Daniel of these open things** (he asked for this, 15 and 16 Nov):
-  1. **Flash PicoA before the next drive.** Wire 8 (16 Nov) is built and tested, not
-     flashed; the server refuses the old firmware. It brings: every refusal says why;
-     a goto's point at most 3 m from the robot, else refused.
-  2. **Step 9 of [DATA_FLOW_PLAN.md](DATA_FLOW_PLAN.md) (the cleanup):** the docs
-     (ARCHITECTURE, README, TODO) brought up to date with steps 4d-F, the README's robot
-     tests checked; still to do.
-  3. **Measured drives:** each drive with the end pose measured (forward, sideways,
-     heading from the start mark) is one more case for `npm run score`; three points
-     are few. Which rooms and how many: ask him ("Options: more data, then the
-     algorithm").
-  4. **Whether to add the hand drive's last point** (`da005bff`, driven back to the
-     start by odometry; Daniel to confirm where it truly ended).
-- **Steps S, then A to F in order:** all built and driven on the robot (15 Nov). The
-  correction is off (Daniel, 16 Nov: the robot doesn't need it). Since 16 Nov the PC's
-  correction beats odometry on the two measured drives, replayed ("How the pose is
-  checked"). Next lead: drive 2 learns its turn scale wrong (below).
+- **Start from [DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md)**:
+  one flash of PicoA (wire 8), then one run that tests the drift fix and collects the
+  camera data. This file is the reference for how the outline map and the pose check
+  work.
+- **Truth comes from the sensors; only big, sure drift errors get fixed** (README,
+  "How we work").
+- **The correction is off on the robot** (Daniel, 16 Nov: the robot doesn't need it).
+  The PC computes, logs and draws it.
 - **How a change to the correction is judged:** `npm run score` (`pc/robot/src/sim/score.ts`)
   replays the drives with truth (the truth table is in the script) and the simulator's
   scenarios at turn drifts of 3, 1 and 0.3 %. Keep a change only if the real drives'
@@ -49,7 +41,7 @@ disagree, the less sure one gives way.
 - **Rules as in DATA_FLOW_PLAN.md section 2:** tests first where they make sense, a
   fresh reviewer after each step, this file's table updated, history in the
   CHANGELOG. Commit (no push) after each step, once its tests pass and the
-  reviewer agrees, as in step 7.
+  reviewer agrees.
 - **The three ideas below are one plan**, not a choice: the outline (1) gives the
   walls (2), the walls correct the pose (3).
 
@@ -160,10 +152,10 @@ Built (steps A to D), in `pc/robot/src/maps/outline/`:
 | `outline_map.ts` | one band's 5 cm squares: seen free, hits (spots), see-through; which border point lies on which spot, or on which wall | `new OutlineMap(band)`, `add(sights)`, `forget(wall)`, `outline(walls)` |
 | `border.ts` | the closed loops round a set of squares | `connected()`, `bordersOf()` |
 | `shape.ts` | a loop's points as wall, rough and guess edges; edges on a known wall carry its number; no knots | `edgesOf(points)` |
-| `walls.ts` | one band's walls: their line, ends and how sure; a frame's hits on them as measurements; new ones, merges, corners; walls seen through go | `new Walls(band, check?)`, `measure()`, `apply()`, `see()`, `found()`, `seenThrough()`, `on()`, `doubtOf()`, `sureOf()`; `coords()`, `between()` |
-| `pose_check.ts` | the joint filter over the pose and the band "above"'s walls; each wall alone for the other bands | `new PoseCheck()`, `moved()`, `added()`, `removed()`, `recentred()`, `check()`, `doubt()`, `covOf()`; `wallsAlone()` |
+| `walls.ts` | one band's walls: their line, ends and how sure (alone, or joint with the pose check: two kinds of one "doubts" object); a frame's hits on them as measurements; checking the pose (measure, gate, Kalman step, apply); new ones, merges, corners; walls seen through go | `new Walls(band, check?)`, `checkPose()`, `measure()`, `apply()`, `see()`, `found()`, `seenThrough()`, `on()`, `doubtOf()`, `sureOf()`; `coords()`, `between()` |
+| `pose_check.ts` | the one drift model and the joint filter over the pose, the turn scale and the band "above"'s walls; each wall alone for the other bands | `new PoseCheck()`, `moved()`, `added()`, `removed()`, `recentred()`, `check()`, `near()`, `doubt()`, `covOf()`, `mark()`, `sinceMark()`; `wallsAlone()` |
 | `kalman.ts` | one Kalman step on small matrices | `kalmanStep()` |
-| `pose.ts` | how fast the pose's doubt grows with turning and driving | `growth()`, `grown()`, `lineDoubt()` |
+| `pose.ts` | the pose and its doubt; what that doubt does to a line seen from it | `NO_DOUBT`, `lineDoubt()` |
 | `colours.ts` | a colour a band, a brightness an edge (walls by how sure) | `edgeRgb()`, `outlineStrokes()` |
 | `index.ts` | the store and the helper: a boot's outlines and walls at a snapshot; the tables | `outlinesAt()`, `wallsAt()` |
 
@@ -353,9 +345,8 @@ How the walls are made (step B, as built):
   was seen from. The filter alone takes each frame's pose error as new, but frames
   from one place share it, so it over-trusts. A floor inside the filter instead made
   walls swing (up to 26 cm off).
-- **The pose's doubt** grows: 3.5 % of each turn and 2° a metre in heading; 1 cm a
-  metre, 1 cm a radian turned and the heading's doubt times the distance in position.
-  It never shrinks in step B.
+- **The pose's doubt** grows by the pose check's model ("How the pose is checked"), also
+  with `correct: false`: then it never shrinks.
 - **Drawing:** border points within 12 cm of a wall are put on its line; a run of
   them is one wall edge with the wall's number and how sure it is. Brightness: wall
   0.7 (unsure) to 1 (sure to 1 cm), rough 0.55, guess 0.3.
@@ -370,8 +361,9 @@ What the walls do (measured in the simulator, all noise on):
 | With drift | walls follow the drifted pose: up to 23 cm and 10° off; in `door` half the walls are on no true wall |
 | The stored drive (boot `cc0e4e65`), built and tables written | 2 s; 13 walls, most unsure (the drive turned a lot) |
 
-- **Without the pose check, walls seen later are less sure:** the pose's doubt only
-  grows. In `square` without drift the four walls read 0.94, 0.71, 0.54, 0.33.
+- **Without the pose check, walls seen later are less sure of their direction:** the
+  heading's doubt only grows with the net turn. In `square` without noise or drift the
+  four walls' direction doubt is 0.8°, 1.3°, 3.0°, 4.9°.
 - **L1's walls are few and rough:** its floor is known to 1.65 m only.
 - Since step C's rules for hits near a wall's end and in corners, `things` (no
   drift, correction off) finds 3 of its 4 walls in "above", not 4; a test holds 3.
@@ -398,9 +390,8 @@ How the pose is checked (step C, as built):
 - The learnt scale is forgotten a little with each turn (0.05 % a √rad), so a scale
   learnt wrong, or one that changes (battery, floor), can be unlearnt.
   `mapper.turnScale()` gives it; `npm run score` prints it per drive: drive 1 0.78 %,
-  **drive 2 −0.24 %** though the truth says about +1.3 % (odometry 15°, truth about
-  20°, after about 375° turned). That is why drive 2's end is the one point still worse
-  than odometry: the next thing to look at.
+  drive 2 −0.24 % (the hand truth says about +1.3 %; not followed up: 1-2 % is within
+  what changes from run to run, Daniel, 12 Dec).
 - Each still frame: the hits on each wall give a measurement (offset of their middle,
   slope if they span 20 cm); one Kalman step gives the pose's change and every
   wall's, also walls not in view. The frame's sights are then placed by the
@@ -465,8 +456,9 @@ How walls are removed (step D, as built):
 
 - **The pose is well fixed without wall w** (`fixedWithout`, `mapper.ts`): its last
   check against two walls at 45° or more, neither of them w, both still known; since
-  then odometry added at most 2 cm and 3° of doubt, frame by frame (about an 85° turn
-  or 2 m). In L1 and L2 the fixing walls are always another band's.
+  then odometry's moves added at most 2 cm and 3° of doubt (`PoseCheck.sinceMark()`, by
+  the one drift model: mostly the turn scale's doubt times the net turn). A frame with
+  even one hit on w (by `measure()`'s rule) doesn't count as seeing through it. In L1 and L2 the fixing walls are always another band's.
 - **Seeing through a wall** (`seenThrough`, `walls.ts`): a wedge whose middle ray
   crosses the wall's line at the band's heights and reaches 10 cm past it (a sight
   already ends a margin before what it hit: 15 cm at 1.5 m), inside its ends by its
@@ -495,54 +487,34 @@ What removal does (simulator, all noise and the measured drift):
 
 ### Left open
 
-From the reviews of steps C, D and E; none blocks step F.
+From the reviews of steps C to F and of the 12 Dec cleanups; none blocks the next run.
 
-- Each wall's `cov` is a copy of its part of `PoseCheck`'s covariance, made fresh by
-  `sync()`; `Walls` branches on "has a pose check" in several places. Cleaner: one
-  "how sure are the walls" object with two kinds (alone, as in B; joint).
-- A frame with 1-2 hits on a wall neither resets its count of frames seen through nor
-  stops that frame counting.
-- The weak spot above: moving frames through a door push the pose off.
-- `corners()` overrides the end filter without asking its spread; an end's spread
-  never grows again (it could freeze).
-- The mapper sequences measure → check → apply itself; one `walls.checkPose(...)`
-  could hide that.
-- No direct test of `PoseCheck.recentred()`.
+- An end put on a corner can't grow past it: hits push it out at most 20 cm, the end
+  is then still within 30 cm of the crossing, and `corners()` puts it back (a T taken
+  for a corner stays stuck). Fix when a drive shows it.
 - First guesses to check on the stored and a real drive: past an end 2 spreads, end
   gap 50 cm, seeing past 30 cm, corner 30 cm and 45°, a new wall made moving 10 cm,
-  the noise floors above; for removal 10 cm past, 2 wedges, 2 frames, 2 cm and 3°.
+  the noise floors above; for removal 10 cm past, 2 wedges, 2 frames, 2 cm and 3°;
+  `STAND_FRAMES` 3 (the robot has about 3 still frames a stand, the simulator 5); the
+  position's random doubt (4 mm for a full turn on the spot).
 - Only whole walls go: part of a wall gone (a door opened in it) is not handled.
 - The joint state grows by 2 rows a wall: fine at today's sizes, watch on long drives.
-- Step E: `CellMaps` and `OutlineMaps` know each other (rays one way, the placement
-  the other, joined by `placeBy` in `main.ts`). Cleaner: the rays as their own small
-  object given to both. A bug in the outline map now also stops the cell map,
-  `robot check` and `robot map`.
-- Step E: the page draws objects and the snapshot's ToF dots by the shown snapshot's
-  correction, not each by its own snapshot's.
-- Step E: `/map`'s `path` is still odometry's (the page uses it only without an
-  outline map; `robot map --png` takes the corrected one).
-- Step F: c_robot is held twice on the PC (`Corrections` for the live pose and goto,
-  the store's `robot_corrections` for its readers), both from the same "corrected"
-  (sent again on each connection).
-- Step F: a snapshot within about 100 ms of a `correct` carries a ToF frame stamped
-  before it (the snapshot keeps the last frame): a `robot snap` typed right after a
-  steer can. Only that snapshot's ToF dots are off, by the jump.
-- Step F: a goto sent before the server's first snapshot of a run (a server restarted
-  mid-boot, about 1 s) goes unturned.
-- Step F: the C and TS transforms are twins, held together only by one shared sample
-  (`test_body.c`, `correction.test.ts`).
-- 16 Nov review of the turn scale and still frames:
-  - the mapper still sequences measure → check → apply and applies the turn the scale
-    adds (`moved()` returns it, the mapper reshifts); one `walls.checkPose(...)` or a
-    `PoseCheck.place(...)` would keep the rule in one place;
-  - two drift models: `pose.ts` (adds up, 3.5 %) decides how long the pose stays fixed
-    for removal (`fixedWithout`), `pose_check.ts` (learnt scale, random rest) the
-    filter's doubt; one model would be cleaner;
-  - moving frames lengthen walls without the measurement gate (only the per-hit gate);
-  - `STAND_FRAMES` is fixed at 3 (the robot has about 3 still frames a stand, the
-    simulator 5);
-  - the position's random doubt is small (4 mm for a full turn on the spot);
-  - the hand drive (snapshots 27-46 of `da005bff`) not replayed with the new model.
+- The hand drive (snapshots 27-46 of `da005bff`) not replayed with the learnt turn
+  scale (no truth there): a look at whether the correction stays sane.
+
+Known limits, accepted (rare, or by design):
+
+- A snapshot within about 100 ms of a `correct` carries a ToF frame stamped before it
+  (only that snapshot's ToF dots are off, by the jump); a goto sent before the server's
+  first snapshot of a run (a server restarted mid-boot, about 1 s) goes unturned. The
+  correction is off on the robot.
+- The correction's C and TS code are twins, held together by one shared sample
+  (`test_body.c`, `correction.test.ts`): the robot can't run TypeScript.
+- The robot's correction is in the store (its history, for the readers) and the newest
+  in `Corrections` (each live status needs it at once, and it must not wait behind a
+  snapshot being stored): a cache, not a second truth.
+- If the outline map fails, the PC's cell map, `robot check` and `robot map` fail with
+  it, saying so: a cell map placed partly by odometry would mix frames.
 
 ### How the page and the PC's maps work (step E, as built)
 
@@ -859,21 +831,23 @@ Open: Daniel decides which rooms, and when.
    - **Patterns:** a look round on the spot (12 × `r30`); a square each way; a longer
      loop of 3-5 m; a drive out and straight back. Corners as 4 × `r30`, then `r-30`
      (Daniel), so the floor around is seen.
-   - **Truth:** a tape mark at the start; Daniel measures forward, sideways and
-     heading at the end, and where it helps after a look round or a side. Added to
-     `TRUTH` in `pc/robot/src/sim/score.ts` (boot, snapshot, x, y cm, heading °).
+   - **Truth:** from the ToF (Daniel, 12 Dec): the robot starts and ends facing the
+     same flat wall; the wall's distance and angle in the start and end frames give
+     the end pose. A tape mark and Daniel's measure are a rough check only. Added to
+     `TRUTH` in `pc/robot/src/sim/score.ts` (boot, snapshot, x, y cm, heading °, where
+     it came from).
 2. **The scoring replay** is built: `npm run score` ("For the fresh session").
-3. **Then the algorithm,** by what the replays point at. Next: why drive 2 learns its
-   turn scale wrong (−0.24 % against about +1.3 %). If no change keeps the corrected
+3. **Then the algorithm,** by what the replays point at, only for big, sure errors
+   (Daniel, 12 Dec). If no change keeps the corrected
    pose at least as good as odometry on the drives, graph SLAM ("Alternatives for
    later").
 
 ## Open for Daniel
 
-1. **The data drives** ("Options: more data, then the algorithm"): which rooms are at
-   hand, and how many drives; Daniel measures the truth at each (forward, sideways,
-   heading at the end; it goes into `score.ts`'s truth table).
-2. Flash PicoA (wire 8) before the next drive.
+1. **The next run:** [DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md)
+   (which room; whether a second loop).
+2. **More data drives later** ("Options: more data, then the algorithm"): which rooms
+   are at hand, and how many.
 
 ## Open technical points
 

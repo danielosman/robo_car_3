@@ -1,14 +1,13 @@
-// Tests for walls.ts and pose.ts, on hand-made sights: a wall is made from an outline's
+// Tests for walls.ts, on hand-made sights: a wall is made from an outline's
 // wall edge, moved by the hits seen on it (much while unsure, little once sure), turned by
 // their slope, lengthened to them; hits far off it are a new thing; two walls that grow
 // into each other are one; a border point close to a wall is put on it; a wall seen
-// through while the pose is well fixed goes; the pose's doubt grows with turning and
-// driving. Run with `npm test`.
+// through while the pose is well fixed goes. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sureOf, Walls, type Wall } from "./walls.ts";
 import { PoseCheck } from "./pose_check.ts";
-import { grown, NO_DOUBT, type Pose } from "./pose.ts";
+import { NO_DOUBT, type Pose } from "./pose.ts";
 import type { Edge } from "./shape.ts";
 import { BANDS, type Sight } from "./sights.ts";
 import { DEG, row, sight, ZONE } from "./test_sights.ts";
@@ -109,16 +108,6 @@ test("a border point close to a wall is put on it; one farther off, or beyond it
   assert.equal(walls.on(1, 0.7), null);
 });
 
-test("the pose's doubt grows with every turn and metre driven", () => {
-  let doubt = NO_DOUBT, pose = AT;
-  for (let i = 1; i <= 12; i++) { const next = { ...pose, yaw: i * 30 * DEG }; doubt = grown(doubt, pose, next); pose = next; }
-  close(doubt.yawRad, 0.035 * 2 * Math.PI, 1e-9); // a full turn: about 12°, as the measured drift (3 %) gives 11°
-  const driven = grown(NO_DOUBT, AT, { x: 1, y: 0, yaw: 0 });
-  close(driven.xyM, 0.01, 1e-9);
-  // Driving with an unsure heading puts the position off sideways too.
-  assert.ok(grown(doubt, AT, { x: 1, y: 0, yaw: 0 }).xyM > 0.2);
-});
-
 test("a wall's end, first too long, moves to where the wedges show it ends, surer the nearer it is seen", () => {
   // A wall x = 1 truly ends at y = 0.2; past that the wedges see through to 2 m. The outline's edge said it goes to y = 0.5.
   const from = (x: number) => row(b => ((1 - x) * Math.tan(b) <= 0.2 ? (1 - x) / Math.cos(b) : null), 0, { x });
@@ -134,7 +123,14 @@ test("a wall's end, first too long, moves to where the wedges show it ends, sure
   // From 1 m they are 10 cm apart (hits up to 15 cm, past from 25 cm): the end is surer, and closer to the truth.
   for (let i = 0; i < 5; i++) walls.see(10 + i, AT, NO_DOUBT, from(0));
   close(end(), 0.2, 0.03);
-  assert.ok(walls.all()[0].endSd[1] < far, `${walls.all()[0].endSd[1]} vs ${far}`);
+  const sure = walls.all()[0].endSd[1];
+  assert.ok(sure < far, `${sure} vs ${far}`);
+  // Then the wall is seen to go on to 0.4 (a thing in front of it moved away): the hits past its end
+  // push it out, and the end is that unsure again, so the wedges can place it anew.
+  const longer = () => row(b => (Math.tan(b) <= 0.4 ? 1 / Math.cos(b) : null));
+  walls.see(20, AT, NO_DOUBT, longer());
+  assert.ok(end() > 0.3, `${end()}`);
+  assert.ok(walls.all()[0].endSd[1] > 0.1, `${walls.all()[0].endSd[1]} (was ${sure})`);
 });
 
 test("two walls that meet at more than 45° end where their lines cross: a corner", () => {
@@ -145,6 +141,15 @@ test("two walls that meet at more than 45° end where their lines cross: a corne
   close(a.y + a.halfM, 0.5, 1e-6);      // x = 1 runs along +y: its far end
   close(b.x + b.halfM, 1, 1e-6);        // y = 0.5 runs along +x
   assert.ok(a.endSd[1] < 0.06 && b.endSd[1] < 0.06); // about the other wall's spread across (5 cm)
+
+  // An end already surer than the other line places it stays where it is.
+  const sure = new Walls(ABOVE), one = [edge(1, -0.6, 0.45)];
+  sure.found(one, 0, AT, NO_DOUBT, along(one));
+  sure.all()[0].endSd[1] = 0.01;
+  const other = [{ ax: -0.4, ay: 0.5, bx: 1.2, by: 0.5, kind: "wall" as const }];
+  sure.found(other, 1, AT, NO_DOUBT, along(other));
+  const c = sure.all()[0];
+  close(c.y + c.halfM, 0.45, 1e-6);
 });
 
 test("a wall seen through in two frames while the pose is well fixed goes; not if the pose isn't, or the wall is hit between", () => {
@@ -174,4 +179,16 @@ test("a wall seen through in two frames while the pose is well fixed goes; not i
   // Wedges that cross its line within 30 cm of its end (ends are vague) or past it, or that don't see past it, say nothing.
   const nearEnd = row(() => null, Math.atan2(0.9, 1)), short = row(b => 1.05 / Math.cos(b));
   for (let i = 4; i <= 8; i++) assert.deepEqual(walls.seenThrough(i, i % 2 ? nearEnd : short, fixedBy), []);
+
+  // Frames that see through it but also hit it once or twice (too few for a sighting): they don't count.
+  ({ walls } = made());
+  const partly = () => row((b, col) => (col === 4 || col === 5 ? 1 / Math.cos(b) : null));
+  for (let i = 1; i <= 5; i++) { walls.see(i, AT, NO_DOUBT, partly()); assert.deepEqual(walls.seenThrough(i, partly(), fixedBy), []); }
+  assert.equal(walls.all().length, 1);
+  // A surface behind it, farther than a hit on it may lie (25 cm; measure()'s gate, at most 15 cm), is not a hit
+  // on it: seen past it in two frames, it goes.
+  ({ walls } = made());
+  const behind = () => row((b, col) => (col === 4 ? 1.25 / Math.cos(b) : null));
+  assert.deepEqual(walls.seenThrough(1, (walls.see(1, AT, NO_DOUBT, behind()), behind()), fixedBy), []);
+  assert.equal(walls.seenThrough(2, (walls.see(2, AT, NO_DOUBT, behind()), behind()), fixedBy).length, 1);
 });

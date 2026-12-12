@@ -163,7 +163,7 @@ test("the kept mapper: fed only the frames since its last snapshot; the robot, p
     for (const s of snapshots) assert.ok(s.pose);
     assert.deepEqual(three.robot, corrected(three.correction, snapshots[2].pose!));
     assert.deepEqual(three.snapshots.map(s => s.sequence), [1, 2, 3]);
-    assert.deepEqual(three.snapshots[1], { sequence: 2, x: corrected(two.correction, snapshots[1].pose!).x, y: corrected(two.correction, snapshots[1].pose!).y });
+    assert.deepEqual(three.snapshots[1], { sequence: 2, x: corrected(two.correction, snapshots[1].pose!).x, y: corrected(two.correction, snapshots[1].pose!).y, correction: two.correction });
     // Facing one wall, standing still, no drift: nothing to correct.
     for (const v of [two, three]) {
       assert.ok(Math.hypot(v.correction.x, v.correction.y) < 0.005 && Math.abs(v.correction.yaw) < 0.005, JSON.stringify(v.correction));
@@ -257,8 +257,15 @@ test("a drive with drift (the simulator's square room, stored): the correction i
     assert.ok(Math.abs(Math.abs(Number(inAll)) - deg(view.correction.yaw)) < 0.1, notes[1]);
 
     // The PC's cell map: the snapshot's pose corrected, its cells placed by the corrected poses (not as without).
+    // Each snapshot with its own correction (the page draws a snapshot's objects by it).
+    const own = (n: number) => view.snapshots.find(s => s.sequence === n)?.correction;
+    assert.deepEqual([own(2), own(3)], [await outlines.correction(boot.id, 2), view.correction]);
+    assert.notDeepEqual(own(2), own(3));
     const cells = (await maps.viewAtSnapshot(boot.id, 3))!, odometryCells = (await plain.viewAtSnapshot(boot.id, 3))!;
     assert.deepEqual(cells.pose, robot);
+    // The cell map's path: the frames' corrected poses, as the outline view's (odometry's without a placement).
+    assert.deepEqual((await cellMapAt(store, maps, boot.id, 3))!.path, view.path);
+    assert.deepEqual((await cellMapAt(store, plain, boot.id, 3))!.path, await store.path(boot.id, 3));
     assert.deepEqual(odometryCells.pose, snapshots[2].pose);
     assert.notDeepEqual(cells.view.columns, odometryCells.view.columns);
     // ... nearer the room's true walls (3 x 3 m round the start) than odometry's.

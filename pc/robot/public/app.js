@@ -83,9 +83,9 @@ function drawRobot(x, y, yaw, color, alpha = 1) {
 }
 
 // Odometry's pose to the corrected one, by the correction of the snapshot shown (none until it has
-// loaded). As correction.ts corrected(): keep the two the same.
-function corrected(p) {
-  const c = outline?.correction ?? { x: 0, y: 0, yaw: 0 }, cos = Math.cos(c.yaw), sin = Math.sin(c.yaw), x = Number(p.x), y = Number(p.y);
+// loaded), or by c. As correction.ts corrected(): keep the two the same.
+function corrected(p, c = outline?.correction ?? { x: 0, y: 0, yaw: 0 }) {
+  const cos = Math.cos(c.yaw), sin = Math.sin(c.yaw), x = Number(p.x), y = Number(p.y);
   return { x: cos * x - sin * y + c.x, y: sin * x + cos * y + c.y, yaw: Number(p.yaw ?? 0) + c.yaw };
 }
 // Where the snapshots up to the one shown were taken: corrected; odometry's without an outline map.
@@ -226,7 +226,9 @@ function drawObjects() {
     ctx.setLineDash([]);
   }
   for (const o of objects?.map ?? []) {
-    const pts = objectCorners(o).map(([x, y]) => { const p = corrected({ x, y }); return [p.x, p.y]; });
+    // Each object by the correction of the snapshot it was placed at: things placed stay where they were put.
+    const c = outline?.snapshots.find(s => s.sequence === o.sequence)?.correction;
+    const pts = objectCorners(o).map(([x, y]) => { const p = corrected({ x, y }, c); return [p.x, p.y]; });
     if (!pts.length) continue;
     const here = o.sequence === Number(s?.sequence), color = LABEL_COLORS[o.label] ?? "#fff";
     ctx.globalAlpha = here ? 1 : 0.45;
@@ -239,7 +241,7 @@ function drawObjects() {
     ctx.stroke();
     ctx.setLineDash([]);
     if (here) {
-      const c = corrected({ x: o.cx, y: o.cy }), [px, py] = toScreen(c.x, c.y);
+      const at = corrected({ x: o.cx, y: o.cy }, c), [px, py] = toScreen(at.x, at.y);
       ctx.fillStyle = color;
       ctx.font = `${11 * dpr}px system-ui, sans-serif`;
       ctx.textAlign = "center";

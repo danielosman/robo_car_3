@@ -5,6 +5,47 @@ dropped, and how things were fixed. Only history: how things are now is in
 [ARCHITECTURE.md](ARCHITECTURE.md), what is left in [TODO.md](TODO.md). Links in
 older entries point to the plans of their day, now in [archive/](archive/).
 
+## 12 Dec 2026: the outline map's open review points cleared; the next run planned
+
+- **Decided (Daniel):** truth comes from the sensors; a hand measurement is a rough
+  check only. Errors of 1-2 % are within what changes from run to run (battery, dust,
+  worn wheels): only big, sure drift errors get fixed. So the lead "drive 2 learns its
+  turn scale wrong" (−0.24 % against a hand-measured +1.3 %) is dropped. All the
+  refactors done now, no side quests left.
+- **Fixed:** the page draws each object by its own snapshot's correction (the outline
+  view's snapshots carry it); `/map`'s path is the frames' corrected poses (the
+  placement gives it), so `robot map --png` no longer needs the outline view for the
+  robot and path.
+- **Behaviour (PC only; `npm run score` the same on the real drives, the simulator
+  0.1-0.3 off in total, no wall removed that still stands):**
+  - a frame with even one hit on a wall (by `measure()`'s rule) doesn't count as seeing
+    through it;
+  - frames taken moving pass the measurement gate (`PoseCheck.near`) before they
+    lengthen walls;
+  - an end pushed out by hits beyond it is at least that unsure again; `corners()` moves
+    an end only if the other line places it surer.
+- **Refactors:** one drift model (the pose check's; `pose.ts`'s adding-up 3.5 % model
+  gone). The mapper always keeps a `PoseCheck`: `correct: false` only skips the wall
+  checks, so its walls now take the learnt model's smaller doubt. How long the pose stays
+  well fixed is `PoseCheck.sinceMark()`, the doubt odometry's moves added since the
+  two-wall check, signed so a turn back takes off what the turn added. Checking the pose
+  has one owner (`Walls.checkPose`: measure, gate, Kalman step, apply). How sure the
+  walls are is one object of two kinds (alone, joint). `OutlineMaps` needs only `Rays`
+  of `CellMaps`, and `CellMaps` needs only a `Placement`; a failing outline map says so
+  in the cell map's error.
+- **Closed without code:** the robot's correction held in the store and in
+  `Corrections` (a cache each live status needs at once); the C and TS twins; the
+  rare step F timing cases (the correction is off). Listed as known limits.
+- **Review** (a fresh reviewer): two findings fixed before the commit (the first "hit on
+  the wall" rule was looser than `measure()`'s; `sinceMark` only added rises, so a turn
+  back didn't take off what the turn there added); one left open (an end put on a corner can't grow past
+  it); tests added for the moving frames' gate and for `recentred()`.
+- PicoA rebuilt (`build/picoA/picoA_app.uf2`): the old file was older than the last
+  firmware commit. All host tests pass.
+- New plan: [DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md),
+  one flash and one run for the drift test (truth from the ToF) and the camera data (every
+  snapshot already has its picture, so no firmware change is needed).
+
 ## 16 Nov 2026: step 9's doc part (DATA_FLOW_PLAN.md): the docs and the diagram brought up to date
 
 - ARCHITECTURE: the robot's window-only map and floor first, `room`, the map

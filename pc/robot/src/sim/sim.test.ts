@@ -20,7 +20,7 @@ import { run, SCENARIOS, type Scenario } from "./scenarios.ts";
 import { play } from "./play.ts";
 import { Mapper } from "../maps/outline/mapper.ts";
 import { closed, floorError, offFaces, poseError, wallErrors } from "./measure.ts";
-import { sureOf, type Wall } from "../maps/outline/walls.ts";
+import { doubtOf, type Wall } from "../maps/outline/walls.ts";
 
 const DEG = Math.PI / 180, tof = loadMounting().tof;
 const close = (a: number, b: number, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} vs ${b}`);
@@ -238,11 +238,12 @@ test("the walls with noise, no drift: in the band above each wall found once, wi
   assert.ok(wallErrors(things.walls.above, things.step.faces, BANDS[2]).perFace.length >= 3);
 });
 
-test("without the pose check, turning makes the pose less sure: the walls seen later are less sure; the edges carry their wall's number", () => {
-  const last = play(scenario("square", EXACT), { correct: false }).at(-1)!, sure = last.walls.above.map(sureOf);
-  assert.equal(sure.length, 4);
-  for (let i = 1; i < sure.length; i++) assert.ok(sure[i] < sure[i - 1], JSON.stringify(sure));
-  assert.ok(sure[0] > 0.9 && sure[3] < 0.5, JSON.stringify(sure));
+test("without the pose check, turning makes the pose less sure: the walls seen later are less sure of their direction; the edges carry their wall's number", () => {
+  // The heading's doubt grows with the net turn (pose_check.ts): the walls the robot meets later in its turn inherit more of it.
+  const last = play(scenario("square", EXACT), { correct: false }).at(-1)!, angles = last.walls.above.map(w => doubtOf(w).angleRad);
+  assert.equal(angles.length, 4);
+  for (let i = 1; i < angles.length; i++) assert.ok(angles[i] > angles[i - 1], JSON.stringify(angles));
+  assert.ok(angles[3] > 3 * angles[0], JSON.stringify(angles));
   const edges = last.bands.above.flatMap(l => l.edges).filter(e => e.wall);
   assert.deepEqual([...new Set(edges.map(e => e.wall!.number))].sort(), last.walls.above.map(w => w.number).sort());
 });

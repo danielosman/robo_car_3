@@ -1,6 +1,6 @@
 # RoboCar — what is left to do
 
-Open work only (brought up to date 16 Nov 2026). What is built is in [ARCHITECTURE.md](ARCHITECTURE.md);
+Open work only (brought up to date 12 Dec 2026). What is built is in [ARCHITECTURE.md](ARCHITECTURE.md);
 the old plans with the details are in [archive/](archive/). An idea needs Daniel's
 yes before it is built. When something is done, it leaves this file and goes into
 the [CHANGELOG](CHANGELOG.md).
@@ -13,26 +13,27 @@ so the count shows what to build first.
 
 ## Next
 
-As of 16 Nov 2026:
+As of 12 Dec 2026:
 
-1. **Flash PicoA** (wire 8: refusals say why, a goto at most 3 m from the
-   robot; PicoB unchanged since it was flashed on 10 Nov), then the README's
-   "Robot tests after the data-flow rework", in order, through to "The outline map
-   and the correction". The agent runs them; Daniel runs the server and measures.
-2. **Measured drives for the pose correction**
-   ([OUTLINE_MAP_PLAN.md](OUTLINE_MAP_PLAN.md), "Options: more data, then the
-   algorithm"): rooms and drives Daniel picks, the end pose measured, scored with
-   `npm run score`. Next lead there: drive 2 of 15 Nov learns its turn scale wrong.
-   The correction stays off on the robot (Daniel, 16 Nov).
-3. **Older robot tests not run in full yet** (README order): "Snapshots and the
-   viewer", "Go to a point", "The map follows the robot", "Thin legs on the map"
-   steps 1-2 and 4, "A slow link" steps 2-3, "Camera features" (its frames/s and ms
-   per frame decide whether V3, core 1, comes soon).
+1. **One run: the drift fix and the camera data**
+   ([DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md)):
+   flash PicoA once (wire 8: refusals say why, a goto at most 3 m from the robot;
+   PicoB unchanged since 10 Nov), then wire 8's checks, a drift drive whose truth is the
+   ToF, and stands for the camera's f and tilt. The agent runs it; Daniel runs the
+   server. The correction stays off on the robot (Daniel, 16 Nov).
+2. **The README's other robot tests not run yet** ("Robot tests after the data-flow
+   rework", and the older ones: "Snapshots and the viewer", "Go to a point", "The map
+   follows the robot", "Thin legs on the map" steps 1-2 and 4, "A slow link" steps 2-3,
+   "Camera features"): no other flash needed; Daniel says whether they go in the same
+   run.
+3. **More drift drives later** ([OUTLINE_MAP_PLAN.md](OUTLINE_MAP_PLAN.md), "Options:
+   more data, then the algorithm"): only big, sure errors get fixed (Daniel, 12 Dec).
 4. Then Daniel picks the next task from the list below.
 
 **Open from the data-flow rework ([DATA_FLOW_PLAN.md](DATA_FLOW_PLAN.md)):**
 - Calibrate the camera again (tilt taken as 0° since it was knocked; f 188 not
-  checked since the lift); measure where rows 6-8 see the floor at 9 cm.
+  checked since the lift): its data in the next run (Next, 1); measure where rows 6-8
+  see the floor at 9 cm.
 - A table whose underside is ~13-15 cm up shows blocked, not overhang, seen from
   ~0.6 m (`test_cell_map`); drive stops the same.
 - Watch doesn't see movement beyond ~2.54 m (its format's limit; accepted, it may

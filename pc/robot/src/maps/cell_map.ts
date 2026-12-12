@@ -12,8 +12,9 @@
 //   maps.rays(boot, frame)           each zone's reading placed in the world (tof_rays), by the frame's own pose
 //   maps.placeBy(placement)          the frames and the snapshot's pose placed by the PC's corrected
 //                                    pose (maps/outline), not by the pose they came with; call it before
-//                                    the first read. (OutlineMaps uses this class's rays and is its
-//                                    placement: a link both ways, set up in main.ts.)
+//                                    the first read. (OutlineMaps is given this class as its Rays and is its
+//                                    Placement: two small interfaces, set up in main.ts. If the placement
+//                                    fails, so does the read: a map placed partly by odometry would mix frames.)
 // The helper is built (cc) once per server run, from the robot's sources as they are.
 import { spawn, execFileSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { mkdirSync, renameSync } from "node:fs";
@@ -49,8 +50,11 @@ export type ZoneRays = { verdict: (typeof VERDICTS)[number]; point: [number, num
 
 // Where a boot's frames are placed up to a snapshot: each frame's pose by its number (none:
 // the pose it came with), and the correction then, for the snapshot's own pose (maps/outline).
+// Each zone of a frame placed in the world (what OutlineMaps needs of this class).
+export interface Rays { rays(boot: string, frame: PosedFrame): Promise<ZoneRays[]> }
+
 export interface Placement {
-  placement(boot: string, sequence: number): Promise<{ correction: Pose; poseOf(frame: number): Pose | undefined } | null>;
+  placement(boot: string, sequence: number): Promise<{ correction: Pose; poseOf(frame: number): Pose | undefined; path: { x: number; y: number }[] } | null>;
 }
 
 // What robot map, robot check and the page read of a map.
@@ -167,7 +171,7 @@ class Helper implements CellMap {
 interface BootMap { helper: Helper; fedUpTo: number; chain: Promise<unknown>; views: Map<number, CellMapView> }
 
 // Each boot's map, built from the store when it is read. Keeps the last few boots' helpers.
-export class CellMaps {
+export class CellMaps implements Rays {
   private store: Store;
   private note: (text: string) => void;
   private keep: number;
@@ -192,7 +196,8 @@ export class CellMaps {
 
   // The map's cells at snapshot `sequence` and the pose in it (as atSnapshot); a map read
   // before is kept (a past map never changes), so moving along the page's timeline is quick.
-  async viewAtSnapshot(boot: string, sequence: number): Promise<{ view: CellMapView; pose: Pose | null } | null> {
+  // path: each frame's corrected pose since power-up; null without a placement.
+  async viewAtSnapshot(boot: string, sequence: number): Promise<{ view: CellMapView; pose: Pose | null; path: { x: number; y: number }[] | null } | null> {
     const s = await this.placed(boot, sequence);
     if (!s) return null;
     const b = await this.boot(boot), kept = b.views.get(s.lastFrame);
@@ -200,16 +205,18 @@ export class CellMaps {
     b.views.delete(s.lastFrame);
     b.views.set(s.lastFrame, view);
     for (const old of b.views.keys()) if (b.views.size > VIEWS_KEPT) b.views.delete(old);
-    return { view, pose: s.pose };
+    return { view, pose: s.pose, path: s.path };
   }
 
-  // A snapshot's last frame, its pose and each frame's pose: corrected if placed by a placement.
+  // A snapshot's last frame, its pose and each frame's pose: corrected if placed by a placement (then also the path).
   private async placed(boot: string, sequence: number) {
     const s = await this.store.snapshotFrames(boot, sequence);
     if (!s) return null;
-    const p = this.placement && await this.placement.placement(boot, sequence);
+    const p = this.placement && await this.placement.placement(boot, sequence).catch((err: Error) => {
+      throw new Error(`the cell map is placed by the outline map, which failed: ${err.message}`);
+    });
     const correction = p?.correction ?? { x: 0, y: 0, yaw: 0 };
-    return { lastFrame: s.lastFrame, pose: s.pose && corrected(correction, s.pose), poseOf: p?.poseOf ?? (() => undefined) };
+    return { lastFrame: s.lastFrame, pose: s.pose && corrected(correction, s.pose), poseOf: p?.poseOf ?? (() => undefined), path: p?.path ?? null };
   }
 
   // Each zone of a frame of the boot, placed in the world with the boot's mounting.

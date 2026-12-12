@@ -10,11 +10,11 @@
 // again; that happens only when a snapshot is stored again (the tests do).
 // Two boots are kept: reading a third may push out the live one, which is then built
 // again from its first frame at the next snapshot (a few seconds).
-//   new OutlineMaps(store, cellMaps, note)
+//   new OutlineMaps(store, rays, note)   rays: each zone of a frame placed in the world (the cell map's helper, CellMaps)
 //   outlines.at(boot, n)       the map at snapshot n for the page and robot map: each band's outline, the
 //                              correction then, and the robot, its path and the snapshots, all placed by
 //                              the corrected pose; null if there is no such snapshot
-//   outlines.placement(boot, n) each frame's corrected pose up to snapshot n and the correction then,
+//   outlines.placement(boot, n) each frame's corrected pose up to snapshot n, the correction then and the path,
 //                              for the PC's cell map (cell_map.ts placeBy); null if there is no such snapshot
 //   outlines.correction(boot, n) the correction at snapshot n (raw odometry to the best pose; the one sent
 //                              to the robot, api/corrections.ts); null if there is no such snapshot
@@ -22,7 +22,7 @@
 //   outlines.walls(boot, n)    each band's walls at snapshot n; writes the tables walls, wall_sightings and
 //                              frame_poses (the boot's rows, replaced)
 import type { Store } from "../../store.ts";
-import type { CellMaps, Placement } from "../cell_map.ts";
+import type { Placement, Rays } from "../cell_map.ts";
 import { corrected, Mapper, type BandOutline, type BandWalls } from "./mapper.ts";
 import type { Pose } from "./pose.ts";
 import { sightsOf } from "./sights.ts";
@@ -39,7 +39,7 @@ export interface OutlineView {
   correction: Pose;
   robot: Pose | null;                                  // the snapshot's pose (null: PicoB not connected)
   path: { x: number; y: number }[];                    // each frame's pose since power-up
-  snapshots: { sequence: number; x: number; y: number }[];
+  snapshots: { sequence: number; x: number; y: number; correction: Pose }[];  // each with its own correction
 }
 
 // What is kept of a snapshot the mapper passed: poses, how many frame poses it had then.
@@ -47,18 +47,20 @@ interface Stage { sequence: number; lastFrame: number; poses: number; correction
 interface Track { mapper: Mapper; zoneRad: number; stages: Map<number, Stage>; last: Stage | null }
 
 const NONE: Pose = { x: 0, y: 0, yaw: 0 };
+// Each frame's corrected pose up to the stage's snapshot.
+const pathOf = (t: Track, stage: Stage) => t.mapper.poses().slice(0, stage.poses).map(p => ({ x: p.pose.x, y: p.pose.y }));
 const BOOTS_KEPT = 2;
 
 export class OutlineMaps implements Placement {
   private readonly boots = new Map<string, { track: Track | null; chain: Promise<unknown> }>();
 
   private readonly store: Store;
-  private readonly cellMaps: CellMaps;
+  private readonly rays: Rays;
   private readonly note: (text: string) => void;
 
-  constructor(store: Store, cellMaps: CellMaps, note: (text: string) => void = () => {}) {
+  constructor(store: Store, rays: Rays, note: (text: string) => void = () => {}) {
     this.store = store;
-    this.cellMaps = cellMaps;
+    this.rays = rays;
     this.note = note;
   }
 
@@ -69,18 +71,18 @@ export class OutlineMaps implements Placement {
       const stages = [...t.stages.values()].filter(s => s.sequence <= sequence && s.robot);
       return {
         bands: stage.bands, correction: stage.correction, robot: stage.robot,
-        path: t.mapper.poses().slice(0, stage.poses).map(p => ({ x: p.pose.x, y: p.pose.y })),
-        snapshots: stages.map(s => ({ sequence: s.sequence, x: s.robot!.x, y: s.robot!.y })),
+        path: pathOf(t, stage),
+        snapshots: stages.map(s => ({ sequence: s.sequence, x: s.robot!.x, y: s.robot!.y, correction: s.correction })),
       };
     });
   }
 
-  async placement(boot: string, sequence: number): Promise<{ correction: Pose; poseOf(frame: number): Pose | undefined } | null> {
+  async placement(boot: string, sequence: number): Promise<{ correction: Pose; poseOf(frame: number): Pose | undefined; path: { x: number; y: number }[] } | null> {
     return this.alone(boot, async b => {
       const t = await this.upTo(b, boot, sequence), stage = t?.stages.get(sequence);
       if (!t || !stage) return null;
       const poses = new Map(t.mapper.poses().slice(0, stage.poses).map(p => [p.frame, p.pose]));
-      return { correction: stage.correction, poseOf: (frame: number) => poses.get(frame) };
+      return { correction: stage.correction, poseOf: (frame: number) => poses.get(frame), path: pathOf(t, stage) };
     });
   }
 
@@ -184,7 +186,7 @@ export class OutlineMaps implements Placement {
     for (const s of snapshots ?? await this.store.snapshotsUpTo(boot, sequence)) {
       if (t.stages.has(s.sequence)) continue;
       for (const { frame } of await this.store.framesBetween(boot, t.last?.lastFrame ?? 0, s.lastFrame))
-        t.mapper.add(frame, sightsOf(frame, await this.cellMaps.rays(boot, frame), t.zoneRad).filter(x => x !== null));
+        t.mapper.add(frame, sightsOf(frame, await this.rays.rays(boot, frame), t.zoneRad).filter(x => x !== null));
       const correction = t.mapper.correction();
       t.last = { sequence: s.sequence, lastFrame: s.lastFrame, poses: t.mapper.poses().length, correction,
                  robot: s.pose && corrected(correction, s.pose), bands: t.mapper.outlines() };
