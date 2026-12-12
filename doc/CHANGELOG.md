@@ -5,6 +5,21 @@ dropped, and how things were fixed. Only history: how things are now is in
 [ARCHITECTURE.md](ARCHITECTURE.md), what is left in [TODO.md](TODO.md). Links in
 older entries point to the plans of their day, now in [archive/](archive/).
 
+## 12 Dec 2026: a drive round the room (boot f735872a): the tilt stops explained
+
+- **Driven** by Claude after a server and robot restart (the new log check on): a turn
+  round in 30° steps, a loop of gotos, small and large turns, five 8 cm drives; 33
+  snapshots.
+- **Camera:** didn't stop; the frame rose at every snapshot. The stale-picture note
+  checked end to end: boot `b22612ff` replayed to a test server, noted for snapshots
+  57-59 and no other.
+- **"Tilted too far" again:** `steer r180` stopped at 135° (move 19). The IMU records of
+  both stops: no lean (under 2°), but the strongest shaking of all moves (table in
+  doc/WATCH_LIST.md); every turn in place shakes, straight drives don't. The code shows
+  why shaking reads as tilt (the plan, Left, 1): the fix agreed (Daniel), for a fresh
+  session.
+- 12 turns of 30° came out 31° each by odometry.
+
 ## 12 Dec 2026: the checkerboard (f stays 188, no lens bend), wire 8's checks, the camera stopped
 
 Boots `b22612ff` and, after a power-up, `196ead87`.

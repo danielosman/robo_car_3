@@ -16,12 +16,30 @@ the date, the boot, what was going on. Fix only when it repeats, or once the cau
 - **Seen:**
   - 12 Dec 2026, boot `b22612ff`, about 19:20 (frame 31132): Daniel was moving the robot
     by hand; the last picture shows his hand at the camera.
+  - Not seen in boot `f735872a` (12 Dec, 33 snapshots, turns and drives): the frame rose
+    at every snapshot. The log note checked by replaying `b22612ff` to a test server: it
+    names snapshots 57-59 and no other.
 
 ## A turn stops with "tilted too far"
 
 - **What:** PicoB switches the motors off during a turn in place, on a flat, clear floor.
+- **What the IMU shows:** not a lean (rebuilt from the stored records, pitch and roll stay
+  under 2°) but shaking. Every turn in place shakes the robot; straight drives don't. The
+  two stops were the strongest. Per move, the widest swing over any 0.25 s:
+
+  | Move | Up-down acceleration | Roll rate |
+  |---|---|---|
+  | straight drives | 0.03-0.04 g | 1 °/s |
+  | turns that ended ok (6) | 0.22-0.44 g | 11-27 °/s |
+  | the two stopped turns | 0.52-0.58 g | 45-47 °/s |
+
+  The stored records average 4 samples; PicoB's tilt filter runs on each. The cause, from
+  the code, and the fix are in DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md, Left, 1 (the
+  accelerometer's pull taken even while shaking, clipped at ±2 g). Why turns shake at
+  all is still open.
 - **Seen:**
-  - 12 Dec 2026, boot `b22612ff`: `steer r97` stopped at 37° (snapshot 12).
+  - 12 Dec 2026, boot `b22612ff`: `steer r97` stopped at 37° (snapshot 12, move 11).
+  - 12 Dec 2026, boot `f735872a`: `steer r180` stopped at 135° (snapshot 21, move 19).
 
 ## Small moves: odometry and the ToF short
 
@@ -30,3 +48,5 @@ the date, the boot, what was going on. Fix only when it repeats, or once the cau
   scored well (12 Dec run). The ToF reads long close up: +2 cm at 40 cm, +1 at 80 (tape).
 - **Seen:**
   - 12 Dec 2026, boot `b22612ff`, snapshots 50-54 (drives) and 7-11 (turns).
+  - 12 Dec 2026, boot `f735872a`: 12 turns of 30° came out 31° each by odometry (372°);
+    not checked against the camera.
