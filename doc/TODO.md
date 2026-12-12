@@ -15,12 +15,12 @@ so the count shows what to build first.
 
 As of 12 Dec 2026:
 
-1. **The page's panning, then offline work on the run of 12 Dec (boot 5f73eb67)**
+1. **What is left from the run of 12 Dec (boot 5f73eb67)**
    ([DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md)):
-   pan with the arrow keys, no mouse panning (a right-button pan never ends, and the next
-   left click steers); score its end pose, fit the camera's f and tilt from its snapshots, replay it to find
-   a 6° bend in the corrected map. No robot needed. Wire 8's checks (refusals say why, a
-   goto at most 3 m from the robot) are still to run on the robot.
+   a hand check of the page's key panning; a checkerboard for the lens bend (k₁ ≈ −0.18)
+   before the next run, Daniel; the 6° bend's cause (one correction step at frames
+   4672-4673). Wire 8's checks (refusals say why, a goto at most 3 m from the robot) are
+   still to run on the robot.
 2. **The README's other robot tests not run yet** ("Robot tests after the data-flow
    rework", and the older ones: "Snapshots and the viewer", "Go to a point", "The map
    follows the robot", "Thin legs on the map" steps 1-2 and 4, "A slow link" steps 2-3,
@@ -31,9 +31,8 @@ As of 12 Dec 2026:
 4. Then Daniel picks the next task from the list below.
 
 **Open from the data-flow rework ([DATA_FLOW_PLAN.md](DATA_FLOW_PLAN.md)):**
-- Calibrate the camera again (tilt taken as 0° since it was knocked; f 188 not
-  checked since the lift): its data in the next run (Next, 1); measure where rows 6-8
-  see the floor at 9 cm.
+- Measure where the ToF's rows 6-8 see the floor at 9 cm (the camera: tilt −2.0° and f
+  188 checked 12 Dec; the lens bend is open, Next, 1).
 - A table whose underside is ~13-15 cm up shows blocked, not overhang, seen from
   ~0.6 m (`test_cell_map`); drive stops the same.
 - Watch doesn't see movement beyond ~2.54 m (its format's limit; accepted, it may
@@ -65,7 +64,7 @@ step 6). Then: an agent goes through every picture of a run and saves its boxes.
 **Built 17 Oct, waiting for Daniel's look:** objects from the camera, first step
 ([OBJECTS_PLAN.md](OBJECTS_PLAN.md)): `robot detect` / `robot objects` and the
 overlays; the README's "Objects from the camera" test. Camera calibrated (f 180 px,
-tilt −1.8°; before the PCB was lifted, now tilt 0° assumed). Next: the plan's "Next phase" (bottom edge from the pixels, ToF
+tilt −1.8°, before the PCB was lifted; now tilt −2.0°, f 188, fitted 12 Dec). Next: the plan's "Next phase" (bottom edge from the pixels, ToF
 distance and "ToF verified", the tilt calibrating itself). Flash PicoA: the ToF's
 position changed (3.2 cm ahead, 2.6 cm right).
 
@@ -491,8 +490,6 @@ speed, so that a blip causes only a small twitch. (Not answered.)
 
 **Viewer (the snapshots)**
 Daniel's notes after the first run (12 Oct), to do together:
-- **Pan with the arrow keys**, not the mouse; no left drag either (Daniel, 12 Dec): now
-  item 1 of [DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md).
 - **`v` is missing on the page**: the keyboard only passes the keys that have
   buttons, and `v` (camera features) has none. Add a button (Print: v features), or
   pass every key the robot knows.

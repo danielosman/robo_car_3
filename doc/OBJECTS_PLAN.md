@@ -4,7 +4,7 @@ First draft, 17 Oct 2026. **The first step is built** (17 Oct): `robot detect`,
 `robot objects`, the tables and the page's overlays (ARCHITECTURE.md, the PC,
 `objects/`); the README's "Objects from the camera" test. The camera calibrated
 (f 188 px from the table's width, tilt −1.86°; 7 Nov: the PCB lifted 2 cm, the camera
-now at 10.8 cm, tilt taken as 0° until calibrated again: CAMERA_PARAMS.md; the numbers
+now at 10.8 cm, tilt −2.0° (fitted 12 Dec): CAMERA_PARAMS.md; the numbers
 below are from before). Next: the ToF's distance (the next
 phase's to-do; the distance from the bottom edge is a dead path). Background
 reading is in [inspiration/](inspiration/): `vlm_bbox_to_floor_map.md` (boxes from a model, then
@@ -434,7 +434,7 @@ Dropped by Daniel. Not to be worked on:
   height, and floor distances only use that product. f alone (widths, bearings) is
   good to a few % from the table; these checks can't beat that.
 
-The tilt (−1.86°) and f (188 px) stay in `place.ts` as calibrated by hand.
+The tilt and f are in `common/mounting.json` (now −2.0° and 188 px, CAMERA_PARAMS.md).
 
 ## Next steps after that (rough)
 

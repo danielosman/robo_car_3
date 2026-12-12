@@ -88,8 +88,8 @@ Contents: 1 Where we are · 2 How to continue · 3 Decisions · 4 The picture ·
 **Hardware**
 - The robot is **13 cm** high (measured 8 Nov); L1 (3-13 cm) is what blocks it.
 - The PCB is 2 cm higher: the ToF at **9 cm**, the camera at **10.8 cm**.
-- **Camera tilt taken as 0°** (the camera was knocked; calibrated later). Large
-  placement errors are accepted for now.
+- **Camera tilt −2.0°**, f 188 (fitted 12 Dec, CAMERA_PARAMS.md); the lens bend is
+  not in the code yet.
 - **The mounting** (where the ToF, the camera and the IMU sit) is one file,
   `common/mounting.json`. The C code takes it as a parameter. It is never sent; the
   PC keeps a copy per boot.
@@ -411,8 +411,8 @@ then the agent runs the tests via `./robot` (section 2).
 
 ## 14. Open questions for Daniel
 
-1. **Camera:** f 188 and tilt 0° are not measured since the lift: their data in the
-   next run ([DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md)).
+1. **Camera:** the lens bend (k₁ ≈ −0.18): a checkerboard before the next run
+   ([DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md)).
 2. **Outline map:** the drift drive in the same run, its truth from the ToF.
 3. **Step 9's robot part** is still due: flash wire 8 (the same run), then the README's
    robot tests (the drop and hole tests not done yet).

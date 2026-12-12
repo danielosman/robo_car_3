@@ -18,12 +18,17 @@ import { MEASURED_DRIFT } from "./drive.ts";
 
 const DEG = Math.PI / 180;
 // The end poses to score against (cm, degrees left; the start pose is 0, 0, 0): at a snapshot's last frame.
-// These three are Daniel's hand measurements of 15 Nov, a rough check only: from now on the truth comes
-// from the ToF (the same wall seen at the start and the end, doc/DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md).
+// Hand or camera checks, rough (README, "How we work": a hard reading from the sensors beats them where
+// there is one); each says where it came from.
 const TRUTH = [
+  // Daniel's hand measurements of 15 Nov.
   { boot: "0a203718", snapshot: 14, name: "drive 1, after the look round", x: 0, y: 0, yawDeg: 18 },
   { boot: "0a203718", snapshot: 34, name: "drive 1, end", x: 15.5, y: -0.5, yawDeg: 0 },
   { boot: "da005bff", snapshot: 26, name: "drive 2, end of the square", x: 11, y: -14, yawDeg: 20 },
+  // 12 Dec, the drift run's end: x and y by Daniel's tape (rough); the heading by the camera (the start
+  // and end pictures 15 px apart, about 4.6° at f 188; Daniel: "about 5° to the left"). The ToF can't
+  // check it: the start view is a table and chairs, not a flat wall.
+  { boot: "5f73eb67", snapshot: 195, name: "drive 3, the drift run's end", x: -7, y: -16, yawDeg: 5 },
 ];
 const SIM = ["square", "things", "door", "loop", "box-stays", "board-stays"], DRIFTS = [1.03, 1.01, 1.003], SEEDS = 3;
 

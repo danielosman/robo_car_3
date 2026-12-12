@@ -114,7 +114,7 @@ server's commands, and their answers). `loop_statistics` times every stage. Core
 - **The mounting** (`mounting.json`): where the sensors sit, the one place for it.
   The ToF: 3.2 cm ahead of the centre, 2.6 cm right, 9 cm up, zones of 5.625°, its
   zone grid turned 90° on the PCB. The camera: 2.5 cm ahead, 0.5 cm right, 10.8 cm
-  up, f 188 px, tilt 0° (assumed), 160 × 120. The IMU: its axes turned into the
+  up, f 188 px, tilt −2.0° (fitted 12 Dec), 160 × 120. The IMU: its axes turned into the
   robot's (180° about z). CMake reads it at configure time (`mounting.cmake`, again
   when the file changes) and writes `robot_mounting.h` into the build dir:
   `ROBOT_MOUNTING`, a `mounting_t` (`mounting.h`). Only each Pico's `main.c`

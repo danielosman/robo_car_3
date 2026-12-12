@@ -63,7 +63,7 @@ footer.hidden #log { display:none; }
   <h1>RoboCar</h1>
   <div id="status" class="pill">Server not reachable</div>
   <div class="group"><span>Mode</span><button id="idle">Idle</button><button id="manual">Manual</button></div>
-  <button id="stop" class="stop" title="space: motors off, mode idle, the queue emptied">Stop</button>
+  <button id="stop" class="stop" title="space: motors off, mode idle, the queue emptied (the arrow keys pan the map, the wheel zooms)">Stop</button>
   <div id="live" class="pill"></div>
   <div class="spacer"></div>
   <div class="group"><span>Boot</span><select id="boot"></select></div>
@@ -77,7 +77,7 @@ footer.hidden #log { display:none; }
       <span><i style="background:var(--blocked)"></i>blocked</span><span><i style="background:var(--overhang)"></i>overhang</span>
       <span><i style="background:var(--nofloor)"></i>no floor</span><span><i style="background:var(--drivable)"></i>drivable</span>
       <span><i style="background:var(--open)"></i>free, floor not seen</span><span>dimmed: old (the window doesn't know it now)</span>
-      <span>outline: bright a wall (brighter the surer), medium rough, faint a guess</span>
+      <span>outline: bright a wall (brighter the surer), medium rough, faint a guess</span><span>the arrow keys pan, the wheel zooms</span>
     </div>
     <div id="toast"></div>
   </div>

@@ -38,13 +38,13 @@ its build (`watch_camera.c`, movement bearings in the log). How they were measur
 
 | | Value | How we know |
 |---|---|---|
-| Focal length | **f = 188 px** (picture pixels) = 752 sensor pixels = **2.71 mm** | the table's width at a ToF distance, 17 Oct |
+| Focal length | **f = 188 px** (picture pixels) = 752 sensor pixels = **2.71 mm** | the table's width at a ToF distance, 17 Oct; checked 12 Dec on 25 turns of known angle (189-190 with no lens bend) |
 | Field of view | **46° across, 35° up-down, 56° diagonal** | from f 188, no distortion |
 | Height of the lens | **10.8 cm** above the floor (8.8 cm before the PCB was lifted 2 cm, Nov) | 8.8 cm measured by Daniel, 17 Oct, + 2 cm |
 | Position | **2.5 cm ahead** of the robot's centre, **0.5 cm right** | measured by Daniel, 17 Oct |
-| Tilt | **0°**, on top of the robot's pitch: assumed, not measured since the lift (the camera was knocked; −1.86° before) | Daniel, 7 Nov; −1.86° from the pouf and the table, 17 Oct |
+| Tilt | **−2.0°** (down), on top of the robot's pitch from the IMU | 12 Dec (boot 5f73eb67): Daniel's box in 4 pictures −2.0° to −2.2°, the wall's foot about −1.7°, the kitchen's foot about −1.6° (rough) |
 | Picture centre | (80, 60) | assumed |
-| Distortion | none | assumed |
+| Distortion | none in the code; **measured k₁ ≈ −0.18 ± 0.04** (barrel), with f ≈ 194 at the centre | 12 Dec, from the turns; not used yet (the plan) |
 | Yaw (aim left-right), roll | 0 | assumed |
 
 ## Arducam's specs (the sensor)
@@ -97,9 +97,9 @@ agrees with ours.
 
 **In short:** both are likely right. The lens squeezes the edges (barrel distortion),
 so near the middle it acts like f ≈ 188 px (56° diagonal), while the whole frame
-reaches 64° at the corners, as if f were 160. Not checked with a calibration (Daniel,
-18 Oct: none planned); for us it means ~2° of bearing error near the left and right
-edges.
+reaches 64° at the corners, as if f were 160. The turns of 12 Dec confirm it: k₁ ≈
+−0.18 (barrel), f ≈ 194 at the centre. For us it means ~2° of bearing error near the
+left and right edges until the code allows for it.
 
 - **Not the sensor's size.** The full array is 2.5% wider than the window we read
   (656 vs 640). The gap is 17% (188 vs 160).

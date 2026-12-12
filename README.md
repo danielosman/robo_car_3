@@ -78,7 +78,8 @@ http://127.0.0.1:8081/, which share one queue and one log. Start the server
 Every answer is JSON, e.g. `{"command":"steer d50","result":"ok","pose":{"x":51,"y":0,"yaw":0},"moved":50,"rotated":0}`.
 After every move a snapshot (pose, camera picture and features, ToF frame,
 colour) is stored and the PC's maps are brought up to it; the page shows any of them back in time, with the path
-driven, and sends the robot where you click on the map. Each action is a move: the
+driven, and sends the robot where you click on the map (the arrow keys pan it, the wheel
+zooms; no mouse panning, so a click is only ever a click). Each action is a move: the
 robot stands still 200 ms, acts, stands still 200 ms, and sends every ToF frame and
 imu record of the move; the server stores the moves, frames, imu records, statuses
 and snapshots in `pc/robot/recordings/robot2.duckdb` as they arrive (`robot frames`

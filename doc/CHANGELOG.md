@@ -5,6 +5,62 @@ dropped, and how things were fixed. Only history: how things are now is in
 [ARCHITECTURE.md](ARCHITECTURE.md), what is left in [TODO.md](TODO.md). Links in
 older entries point to the plans of their day, now in [archive/](archive/).
 
+## 12 Dec 2026: the page pans by keys; the run scored; the camera's tilt fitted
+
+- **The page:** no mouse panning. No button starts a drag; the right button gives the
+  browser's own context menu (Daniel); a left click only steers or picks a snapshot. The arrow keys pan one map cell
+  (10 cm) per press (↑ more +x, → more −y), turn "follow" off, and are ignored while typing.
+  The wheel still zooms. The bug it fixes: a right-button pan never ended, and the next
+  left click sent a goto. Not checked by hand on the page yet.
+- **Review** (a fresh agent, Daniel's guide): a press-drag-release on the map counted as
+  a click and would steer; now a click that moved more than 4 px only shows a toast.
+  The arrow keys didn't pan while a checkbox had focus; now only text boxes, selects and
+  the timeline keep them. Stale "tilt 0°" lines in DATA_FLOW_PLAN, TODO and OBJECTS_PLAN,
+  and score.ts's TRUTH comment, fixed. Kept: a fixed 10 cm step per press (Daniel).
+- **Scored:** the run's end (snapshot 195: x −7, y −16 by Daniel's tape, +5° by the
+  camera) is in `TRUTH` (`score.ts`). `npm run score real`:
+
+  | Drive | Odometry | Corrected |
+  |---|---|---|
+  | 1, after the look round | 0.0 cm, 4.9° | 0.1 cm, 2.3° |
+  | 1, end | 2.1 cm, 3.2° | 0.5 cm, 1.9° |
+  | 2, end of the square | 2.6 cm, 4.8° | 2.8 cm, 5.7° |
+  | 3, the drift run's end | 17.3 cm, 5.6° | 13.4 cm, 0.4° |
+  | summed (cm + °) | 40.4 | 27.2 |
+
+- **The bump (Daniel):** the robot touched the white cabinet about 7-8 drives before the
+  end. The ToF agrees with the wheels on the drives near it (163: 20.2 cm by the wheels,
+  19 cm by the ToF; 171: 50.6 and 50 cm), so no forward slip shows. Drive 163 turned
+  0.6° while driving straight (the most of the late drives); snapshot 170 sees the
+  cabinet 21-27 cm away just before the half turn away from it. A sideways shove can't
+  be seen; the end error is mostly sideways, so it may be part of it.
+- **The camera** (scripts on a copy of the store, not kept; f in picture pixels):
+
+  | Source | f | Tilt |
+  |---|---|---|
+  | Daniel's box (2, 105, 132, 172), picture only | 183 ± 5 | −2.2° |
+  | the box with the ToF distance | 191-199 (rests on how the ToF reads) | −2.0° to −2.1° |
+  | 25 turns (2-13, 44-55, 187-188, 193-194), no lens bend | 189-190 | — |
+  | the turns with a lens bend | 194 at the centre, k₁ −0.18 ± 0.04 | — |
+  | the wall's foot (25, 27, 29) | — | about −1.7° |
+  | the kitchen's foot (43) | — | about −1.6° (dark, rough) |
+
+  - The box's top (14 cm) sits just above the camera (10.8 cm) and its foot below, so its
+    nearest corner gives the horizon with no distance: row 50.8 on average (±1 px over
+    the 4 pictures), 9 px above the centre. Each snapshot's IMU pitch (about −0.65°) is
+    taken out first.
+  - **Kept:** tilt −2.0° in `common/mounting.json` (it was 0°, assumed). f stays 188
+    (within 2 px). Boot 5f73eb67 got the new mounting (`npm run place-objects --
+    --from-file 5f73eb67`; no detections to place again). Edge checks (18, 60, 66) not
+    done: the turns were enough.
+  - **Found, not used:** a barrel bend, k₁ ≈ −0.18: the placement code has none.
+- **The 6° bend:** the corrected heading leaves odometry in one correction step, frames
+  4672-4673 (the rotate after snapshot 38): −0.4° to −6.3°. It is walked back to about
+  0° by snapshots 61-75. Odometry can't jump and come back, so the step is likely the
+  correction's error; the kitchen walls mapped meanwhile carry it. The cause is not found
+  yet: no fix.
+- No flash needed: the firmware builds the tilt into `robot_mounting.h` but doesn't use it.
+
 ## 12 Dec 2026: the drift and camera run (boot 5f73eb67)
 
 - **Done:** PicoA flashed with `main` of 12 Dec. One run through the living room and the

@@ -252,24 +252,28 @@ function drawObjects() {
   }
 }
 
-// Panning by dragging, zooming with the wheel; a click (no drag) steers or picks a snapshot.
-let drag = null;
-canvas.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy, moved: false }; canvas.setPointerCapture(e.pointerId); });
+// No mouse panning, so a click is only ever a click: it steers or picks a snapshot. The arrow
+// keys pan (below), the wheel zooms. The right button is the browser's own (its context menu).
 canvas.addEventListener("pointermove", e => {
   const r = canvas.getBoundingClientRect(), [wx, wy] = toWorld(e.clientX - r.left, e.clientY - r.top);
-  $("maphud").textContent = `x ${(wx * 100).toFixed(0)} cm, y ${(wy * 100).toFixed(0)} cm` + (canSteer() ? "  ·  click: go there" : "");
-  if (!drag) return;
-  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-  if (Math.hypot(dx, dy) > 4) drag.moved = true;
-  if (drag.moved) { view.cx = drag.cx + dy / view.scale; view.cy = drag.cy + dx / view.scale; follow = false; draw(); }
+  $("maphud").textContent = `x ${(wx * 100).toFixed(0)} cm, y ${(wy * 100).toFixed(0)} cm` + (canSteer() ? "  ·  click: go there" : "") + "  ·  arrows: pan";
 });
-canvas.addEventListener("pointerup", e => {
-  const d = drag;
-  drag = null;
-  if (!d || d.moved) return;
+// A press, a move and a release is a click too: it doesn't pan, and it mustn't steer.
+let pressedAt = null;
+canvas.addEventListener("pointerdown", e => { pressedAt = { x: e.clientX, y: e.clientY }; });
+canvas.addEventListener("click", e => {
+  if (pressedAt && Math.hypot(e.clientX - pressedAt.x, e.clientY - pressedAt.y) > 4) { toast("Dragging doesn't pan: use the arrow keys"); return; }
   const r = canvas.getBoundingClientRect(), [wx, wy] = toWorld(e.clientX - r.left, e.clientY - r.top);
   clicked(wx, wy);
 });
+// The arrow keys pan one map cell (10 cm) per press, in the map's frame (+x up, +y left).
+const PAN = { ArrowUp: [1, 0], ArrowDown: [-1, 0], ArrowLeft: [0, 1], ArrowRight: [0, -1] };
+function pan(key) {
+  view.cx += PAN[key][0] * CELL;
+  view.cy += PAN[key][1] * CELL;
+  follow = false;
+  draw();
+}
 canvas.addEventListener("wheel", e => {
   e.preventDefault();
   const r = canvas.getBoundingClientRect(), before = toWorld(e.clientX - r.left, e.clientY - r.top);
@@ -534,11 +538,13 @@ const logToggle = document.createElement("button");
 logToggle.textContent = "log ▾";
 logToggle.onclick = () => { $("footer").classList.toggle("hidden"); logToggle.textContent = $("footer").classList.contains("hidden") ? "log ▸" : "log ▾"; resize(); };
 $("keys").append(logToggle);
-// Space stops, as the Stop button does (not while typing in a box).
+// Space stops, as the Stop button does; the arrow keys pan the map. Not in a box, a select or
+// the timeline, which take the keys themselves; a checkbox doesn't.
 document.addEventListener("keydown", e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || ["INPUT", "SELECT"].includes(e.target.tagName) || e.key !== " ") return;
-  e.preventDefault();
-  $("stop").click();
+  const t = e.target;
+  if (e.metaKey || e.ctrlKey || e.altKey || t.tagName === "SELECT" || (t.tagName === "INPUT" && t.type !== "checkbox")) return;
+  if (e.key === " ") { e.preventDefault(); $("stop").click(); return; }
+  if (PAN[e.key]) { e.preventDefault(); pan(e.key); }
 });
 
 const MAX_CHARS = 512 * 1024;
