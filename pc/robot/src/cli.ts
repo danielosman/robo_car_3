@@ -15,7 +15,12 @@ const flags = args.filter(a => a.startsWith("--")).map(a => {
   return value.length ? `${key}=${encodeURIComponent(value.join("="))}` : key;
 });
 const words = args.filter(a => !a.startsWith("--"));
-const [name, ...rest] = words;
+// The command may come as one quoted argument ("picob report", a shell loop's $c): its
+// first word is the name. Later arguments are kept whole (detect_save's JSON).
+const [name, ...rest] = [...(words[0] ?? "").trim().split(/\s+/).filter(Boolean), ...words.slice(1)];
+
+// A reader that stops early (robot log | head) closes the pipe: end quietly.
+process.stdout.on("error", err => { if ((err as NodeJS.ErrnoException).code === "EPIPE") process.exit(0); throw err; });
 
 let url: string, init: RequestInit = {};
 if (!name || flags.includes("help") || args.includes("-h")) {

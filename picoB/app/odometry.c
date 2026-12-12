@@ -15,7 +15,7 @@
 // filter: gyro below tilt_tau_s, gravity above. The accelerometer is gravity alone only
 // when its length is near 1 g; a shake moves it far from that and clips it at the ±2 g
 // range; then the gyro alone carries the tilt.
-static float tilt_tau_s = 0.5f, gravity_min_g = 0.85f, gravity_max_g = 1.15f;
+static float tilt_tau_s = 3.0f, gravity_min_g = 0.85f, gravity_max_g = 1.15f;
 static const setting_t settings[] = {
     {"tilt_tau_s", &tilt_tau_s, 0.05f, 10, false, "s"},
     {"gravity_min_g", &gravity_min_g, 0, 1, false, "g"}, // 0 and 4: every sample (the longest, clipped: 3.5 g)

@@ -52,7 +52,7 @@ settings sit in the Pico's memory until asked.
   - `robot set <name> <value>`, `robot get`: PicoA's: `pre_ms`, `post_ms` (0-2000,
     whole).
   - `robot picob set <name> <value>`, `robot picob get`: PicoB's. `tilt_max_deg` 15 and
-    `tilt_time_s` 0.3 (drive); `tilt_tau_s` 0.5, `gravity_min_g` 0.85, `gravity_max_g`
+    `tilt_time_s` 0.3 (drive); `tilt_tau_s` 3, `gravity_min_g` 0.85, `gravity_max_g`
     1.15 (odometry).
 - A setting lasts until its Pico restarts (nothing stored). The PC keeps none of them:
   `robot get` asks.
@@ -98,5 +98,4 @@ settings sit in the Pico's memory until asked.
 
 ## Left
 
-1. The tilt test ([DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md),
-   Left, 1).
+Nothing: the tilt test is done (CHANGELOG, 12 Dec).

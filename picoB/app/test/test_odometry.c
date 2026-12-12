@@ -168,10 +168,18 @@ static void test_imu_records(void) {
 // offset alone is a big angle, always the same way; trusted, it pulls the tilt past
 // 15°. The tilt must stay where the robot is: about 3°. The tilt watch counts what
 // happened; the gravity band is a setting, and set wide it gives the old tilt back.
+static float *setting(const char *name) {
+    int n;
+    const setting_t *s = odometry_settings(&n);
+    for (int i = 0; i < n; i++) if (!strcmp(s[i].name, name)) return s[i].value;
+    assert(0);
+    return NULL;
+}
+
 static float shake(void) {
     const odometry_t *o = odometry_get();
     fake_imu.ax = fake_imu.ay = 0, fake_imu.az = 1;
-    simulate(3, 0, 0, 0);
+    simulate(6 * *setting("tilt_tau_s"), 0, 0, 0);
     odometry_tilt_watch_reset();
     float max_deg = 0;
     for (int i = 0; i < (int)(5 * RATE_HZ); i++) {
@@ -187,13 +195,6 @@ static float shake(void) {
     return max_deg;
 }
 
-static float *setting(const char *name) {
-    int n;
-    const setting_t *s = odometry_settings(&n);
-    for (int i = 0; i < n; i++) if (!strcmp(s[i].name, name)) return s[i].value;
-    assert(0);
-    return NULL;
-}
 
 static void test_shake(void) {
     const odometry_t *o = odometry_get();
@@ -213,12 +214,13 @@ static void test_shake(void) {
     printf("...with every sample taken as gravity (set gravity_min_g 0, gravity_max_g 4): %.1f deg\n", (double)wide_deg);
     assert(wide_deg > 30 && odometry_tilt_watch()->not_gravity == 0);
     *setting("gravity_min_g") = 0.85f, *setting("gravity_max_g") = 1.15f;
-    // Still again: the tilt is the 3° the offset says, from gravity, as before.
+    // Still again: the tilt is the 3° the offset says, from gravity, as before (from far
+    // past 30°: ten tilt_tau_s).
     fake_imu.az = 1, fake_imu.gx = 0;
-    simulate(5, 0, 0, 0);
+    simulate(10 * *setting("tilt_tau_s"), 0, 0, 0);
     assert(fabsf(DEG(o->roll_rad) - DEG(atan2f(0.05f, 1))) < 0.1f);
     fake_imu.ay = 0;
-    simulate(3, 0, 0, 0);
+    simulate(6 * *setting("tilt_tau_s"), 0, 0, 0);
 }
 
 int main(void) {
@@ -299,12 +301,14 @@ int main(void) {
     gyro_bias_dps = 0;
 
     // Tilt: nose up 5 deg, then left side up 5 deg. The IMU is mounted turned 180°
-    // (X backward, Y right), so nose up reads -X and left side up reads -Y.
+    // (X backward, Y right), so nose up reads -X and left side up reads -Y. Gravity
+    // alone (no gyro) brings the tilt there within six tilt_tau_s.
+    const float settle_s = 6 * *setting("tilt_tau_s");
     fake_imu.ax = -sinf(RAD(5)); fake_imu.az = cosf(RAD(5));
-    simulate(3, 0, 0, 0);
+    simulate(settle_s, 0, 0, 0);
     assert(fabsf(DEG(o->pitch_rad) - 5) < 0.1f && fabsf(DEG(o->roll_rad)) < 0.1f);
     fake_imu.ax = 0; fake_imu.ay = -sinf(RAD(5));
-    simulate(3, 0, 0, 0);
+    simulate(settle_s, 0, 0, 0);
     assert(fabsf(DEG(o->roll_rad) - 5) < 0.1f && fabsf(DEG(o->pitch_rad)) < 0.1f);
     printf("tilt: nose up -> pitch +, left side up -> roll +\n");
     test_shake();

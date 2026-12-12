@@ -5,6 +5,44 @@ dropped, and how things were fixed. Only history: how things are now is in
 [ARCHITECTURE.md](ARCHITECTURE.md), what is left in [TODO.md](TODO.md). Links in
 older entries point to the plans of their day, now in [archive/](archive/).
 
+## 12 Dec 2026: the false tilt stops fixed: tilt_tau_s 3 s (flashed)
+
+- Boot `00eee1c8`, PicoB's tilt watch after each move (`robot picob report`):
+
+  | Move | tilt_tau_s | Ended | Outside band | Length (g) | Max pitch, roll (deg) |
+  |---|---|---|---|---|---|
+  | r180 | 0.5 | tilt stop at 83° | 430 of 1446 | 0.62-2.48 | 8.3, 18.6 |
+  | r-180 | 0.5 | ok | 947 of 10291 | 0.84-1.83 | 1.9, 5.3 |
+  | r180 | 0.5 | tilt stop at 50° | 415 of 1161 | 0.54-2.44 | 9.8, 19.9 |
+  | r180 | 2 | ok | 1093 of 3802 | 0.40-2.69 | 5.6, 13.6 |
+  | r180 | 2 | ok | 950 of 3792 | 0.56-2.54 | 4.4, 11.5 |
+  | r-180 | 2 | ok | 862 of 3721 | 0.77-2.03 | 1.1, 3.4 |
+  | d40, d-40 | 2 | ok | 0 | 0.94-1.13 | 1.0, 1.2 |
+
+- Then `tilt_tau_s` 3 s: 31 moves, all ok, no tilt stop. Largest roll per kind:
+
+  | Moves | How many | Largest roll (deg) |
+  |---|---|---|
+  | left 180-360° | 12 | 12.3 |
+  | left 30-120° | 7 | 3.2 |
+  | right 30-360° | 8 | 4.6 |
+  | drives 30-50 cm | 4 | 3.4 |
+
+- The lift test at 3 s (set at run time): Daniel lifted the robot during `r-720`, front
+  up, then side up. Both stopped with "tilted too far" within 1 s (pitch 21.9°, roll
+  21.3° at the stop; the other angle under 2.5°).
+- PicoB's power-up `tilt_tau_s` is now 3 s; flashed (boot `033b2039`): `robot picob
+  get` shows 3 without a set; an `r180` ended ok (roll 8.9°). The odometry test that
+  leans the robot with gravity alone waits six tilt_tau_s (before: 3 s, enough for 0.5).
+- Nothing clipped. Left turns shake much more than right ones. The samples inside the
+  gravity band still pull the tilt sideways while shaking; with tau 0.5 s the tilt
+  follows them past 15°. With 2 s it stays under 14° (set at run time, not flashed).
+- The WiFi went quiet three times after the first stop (10 s, then 32 s: the server
+  closed the link; it came back by itself). PicoA didn't restart (same boot); its TCP
+  refused 9 writes. An `r-180` ran fully meanwhile, its answer lost.
+- The CLI takes a command as one quoted argument too (`robot "picob report"`); the help
+  says where `./robot` is, a tilt stop's watch is in `robot log`, and wraps its lines.
+
 ## 12 Dec 2026: link version 8 flashed and checked on the robot
 
 - Both Picos flashed (boot `00eee1c8`). `robot status`, `robot get` (pre_ms 200,

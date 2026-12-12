@@ -17,7 +17,8 @@ result is one of:
   ok           it did what was asked
   obstacle     a move stopped early, before an obstacle on the map
   stopped      robot stop ended it
-  safety_stop  the robot stopped itself; why says tilt or wheels
+  safety_stop  the robot stopped itself; why says tilt, wheels or no drive commands.
+               A tilt stop's tilt watch (B: Tilt watch, Clipped, Length) is in robot log.
   failed       why says what went wrong (a bad number, robot not connected, no answer...)
   dropped      it never ran, because a command before it didn't end ok
 After anything that isn't ok, the queue is emptied. A move's own snap still runs first,
@@ -55,7 +56,7 @@ const ACTIONS_HELP: Record<string, string> = {
   clear_map: "robot clear_map\n\nClears the map. The path on the map starts again from here.",
   mode: "robot mode idle|manual\n\nidle: the robot stands with the motors off. manual: commands steer it (after power-up).\n" +
         "A move in idle switches to manual.",
-  report: "robot report\n\nAsks the robot for its status printout (its word status) and answers it as printout: the link to\n" +
+  report: "robot report\n\nAsks the robot (PicoA) for its status printout and answers it as printout: the link to\n" +
           "PicoB, the WiFi and the server lanes (what was dropped), the loop's worst time, the ToF rate, RAM free, the\n" +
           "moves ended, the IMU records received and lost on PicoA. PicoB's own numbers: robot picob report.\n" +
           "Everything the robot prints is also in robot log.",
@@ -65,7 +66,9 @@ const ACTIONS_HELP: Record<string, string> = {
        "  robot set pre_ms 300\nThe robot checks the name and the range; refused, its printout says why.",
   picob: "robot picob <text>\n\nOne of PicoB's commands, passed on as typed (at most 40 characters); PicoB's lines are the\n" +
          "printout. PicoB's commands are its own (picoB/app/console.h), so a new one needs only a PicoB flash:\n" +
-         "  robot picob report                what the tilt saw since the motors went on; the gyro bias; IMU records lost\n" +
+         "  robot picob report                the gyro bias; IMU records lost; the tilt watch since the motors last went on\n" +
+         "                                    (each move): samples, those outside gravity_min_g..gravity_max_g, clipped,\n" +
+         "                                    the acceleration's length (g), the largest pitch and roll (deg)\n" +
          "  robot picob get                   PicoB's settings: tilt_max_deg, tilt_time_s, tilt_tau_s, gravity_min_g, gravity_max_g\n" +
          "  robot picob set tilt_time_s 0.5   one of them, until PicoB restarts\n" +
          "picob_lost: PicoB isn't connected, or didn't answer within 1 s (the command may have run).",
@@ -75,10 +78,23 @@ const ACTIONS_HELP: Record<string, string> = {
 };
 
 function general(): string {
-  const line = (r: { usage: string; help: string }) => `  robot ${r.usage.padEnd(26)} ${r.help.split(/(?<=\.)\s/)[0]}`;
+  // The help's first sentence (not cut at "e.g."), wrapped at 100 columns under the
+  // description column; a usage too long for its column gets a line of its own.
+  const line = (r: { usage: string; help: string }) => {
+    const first = r.help.replace(/\s+/g, " ").split(/(?<!e\.g)(?<=\.) /)[0];
+    const lines = [""];
+    for (const word of first.split(" ")) {
+      if (lines.at(-1)!.length + word.length + 1 > 100 - 35 && lines.at(-1)) lines.push("");
+      lines[lines.length - 1] += (lines.at(-1) ? " " : "") + word;
+    }
+    const pad = "\n" + " ".repeat(35), text = lines.join(pad);
+    return r.usage.length > 26 ? `  robot ${r.usage}${pad}${text}` : `  robot ${r.usage.padEnd(26)} ${text}`;
+  };
   const reads = Object.values(READS).map(line), objects = Object.values(OBJECT_COMMANDS).map(line);
   return `robot: steers the RoboCar and reads what it saw. Talks to the robot server
 (ROBOT_API, default http://127.0.0.1:8081; npm start in pc/robot/).
+It is ./robot in pc/robot/ (not on the PATH unless linked: see that file).
+Each command and its words as separate arguments: robot picob report.
 
 Queued, one at a time, in order:
   robot steer <moves>              Moves the robot (robot steer --help).

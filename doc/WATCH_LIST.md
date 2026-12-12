@@ -35,8 +35,9 @@ the date, the boot, what was going on. Fix only when it repeats, or once the cau
 
   The stored records average 4 samples; PicoB's tilt filter runs on each. The cause, from
   the code, and the fix: CHANGELOG, 12 Dec, "the false tilted too far stops fixed in
-  code" (the accelerometer's pull taken even while shaking, clipped at ±2 g). Why turns shake at
-  all is still open.
+  code" (the accelerometer's pull taken even while shaking, clipped at ±2 g). That fix
+  wasn't enough; `tilt_tau_s` 3 s ended it (CHANGELOG, 12 Dec, "the false tilt stops
+  fixed"). Note it if a turn stops again. Why turns shake at all is still open.
 - **Seen:**
   - 12 Dec 2026, boot `b22612ff`: `steer r97` stopped at 37° (snapshot 12, move 11).
   - 12 Dec 2026, boot `f735872a`: `steer r180` stopped at 135° (snapshot 21, move 19).
@@ -50,3 +51,7 @@ the date, the boot, what was going on. Fix only when it repeats, or once the cau
   - 12 Dec 2026, boot `b22612ff`, snapshots 50-54 (drives) and 7-11 (turns).
   - 12 Dec 2026, boot `f735872a`: 12 turns of 30° came out 31° each by odometry (372°);
     not checked against the camera.
+
+- **The WiFi went quiet** (12 Dec, boot `00eee1c8`, after a tilt stop): 10 s, then 32 s
+  (the server closed the link), then it came back by itself. PicoA didn't restart. Note
+  it if it happens again: where the robot stood, the signal.

@@ -15,21 +15,17 @@ so the count shows what to build first.
 
 As of 12 Dec 2026:
 
-1. **Flash both Picos, check, commit** the new communication (not committed yet;
-   [DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md), Left, 1).
-2. **What is left from the run of 12 Dec (boot 5f73eb67)**
+1. **What is left from the run of 12 Dec (boot 5f73eb67)**
    ([DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md)):
-   first the false "tilted too far" stops in turns (the first fix didn't stop them; now
-   `robot picob report` and the tilt watch on each stop); then the 6° bend's cause (one
-   correction step at frames 4672-4673).
-3. **The README's other robot tests not run yet** ("Robot tests after the data-flow
+   the 6° bend's cause (one correction step at frames 4672-4673).
+2. **The README's other robot tests not run yet** ("Robot tests after the data-flow
    rework", and the older ones: "Snapshots and the viewer", "Go to a point", "The map
    follows the robot", "Thin legs on the map" steps 1-2 and 4, "A slow link" steps 2-3,
    "Camera features"): no other flash needed; Daniel says whether they go in the same
    run.
-4. **More drift drives later** ([OUTLINE_MAP_PLAN.md](OUTLINE_MAP_PLAN.md), "Options:
+3. **More drift drives later** ([OUTLINE_MAP_PLAN.md](OUTLINE_MAP_PLAN.md), "Options:
    more data, then the algorithm"): only big, sure errors get fixed (Daniel, 12 Dec).
-5. Then Daniel picks the next task from the list below.
+4. Then Daniel picks the next task from the list below.
 
 **Open from the data-flow rework ([DATA_FLOW_PLAN.md](DATA_FLOW_PLAN.md)):**
 - Measure where the ToF's rows 6-8 see the floor at 9 cm (the camera: tilt −2.0°, f
