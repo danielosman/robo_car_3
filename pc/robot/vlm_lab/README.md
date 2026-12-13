@@ -35,7 +35,8 @@ by `src/`, and it isn't type-checked or linted with it.
 - `node vlm_lab/detect.ts <k> <n>...`: `robot detect`'s own session (same prompt, same
   checks) on pictures enlarged k times. Each box is placed by the PC's corrected pose,
   with the sizes it implies and the ToF in its direction. Adds to
-  `LAB_OUT/detect_x<k>.json`.
+  `LAB_OUT/detect_x<k>.json`. Its `cx`, `cy` are the box's front edge's middle (since
+  M6, 13 Dec; files from before hold a rectangle's centre: start a new file).
 - `node vlm_lab/match.ts <detect json> <n:i> <n:i,...> [expected]`: is sighting n:i (the
   i-th box of snapshot n) one of the known ones? Zoomed crops to the model; prompt in
   `prompts/match.md`.

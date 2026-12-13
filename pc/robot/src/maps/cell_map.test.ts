@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { CellMaps, type CellMapView } from "./cell_map.ts";
+import { CellMaps, blockedIn, seenIn, type CellMapView } from "./cell_map.ts";
 import { Store } from "../store.ts";
 import { loadMounting, type Mounting } from "../mounting.ts";
 import { WIRE_VERSION } from "../wire.ts";
@@ -123,4 +123,60 @@ test("placed by an outline map that fails: the read fails and says why", async (
   try {
     await assert.rejects(maps.viewAtSnapshot(boot, 1), /placed by the outline map, which failed: a bug/);
   } finally { maps.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("blockedIn: the window where it reaches, else the tiles; blocked and overhang only", () => {
+  const columns = new Array(3600).fill(COLUMN.DRIVABLE);
+  columns[(12 - 10) * 60 + (5 - 0)] = COLUMN.BLOCKED;    // world cell (12, 5): window origin (10, 0)
+  columns[(13 - 10) * 60 + (5 - 0)] = COLUMN.OVERHANG;
+  columns[(14 - 10) * 60 + (5 - 0)] = COLUMN.NO_FLOOR;
+  const tile = Buffer.alloc(200);                          // tile (0, -1): cells -10..9, -30..-11
+  const k = (3 + 10) * 20 + (-25 + 30);                   // world cell (3, -25)
+  tile[k >> 1] = k & 1 ? COLUMN.BLOCKED << 4 : COLUMN.BLOCKED;
+  const view: CellMapView = { originX: 10, originY: 0, cellsX: 60, cellsY: 60, cells: Buffer.alloc(0), columns, confidence: [], tiles: [{ tx: 0, ty: -1, columns: tile }], seen: Buffer.alloc(4) };
+  const b = blockedIn(view), at = b.at;
+  assert.deepEqual([at(1.25, 0.55), at(1.35, 0.55), at(1.45, 0.55), at(1.15, 0.55)], [true, true, false, false]);
+  assert.deepEqual([at(0.35, -2.45), at(0.45, -2.45)], [true, false], "outside the window: the tiles");
+  const centres = b.near(1.3, 0.5, 0.1).map(([x, y]) => [Math.round(x * 100), Math.round(y * 100)]);
+  assert.deepEqual(centres, [[125, 55], [135, 55]], "near: the cells' centres");
+  assert.equal(blockedIn(null).at(1.25, 0.55), false, "no map: nothing blocked");
+});
+
+test("seen: each column's last frames judged free and occupied, as the map was at the snapshot", { skip: noFirmware }, async () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), "robocar-cellmap-"));
+  const { store, boot } = await storeWithSnapshots(directory);
+  const maps = new CellMaps(store);
+  try {
+    // Frames 1-5: a wall 50 cm ahead; snapshot 3 again; frames 6-10: the wall gone, a
+    // reading at 1.5 m through where it stood; snapshot 2 again.
+    for (let n = 1; n <= 5; n++) void store.tof(boot, boot.tof({ format: "compact", move: 1, tUs: n * 100000, frame: frame(n, 500) }));
+    await snapshotAgain(store, boot, directory, 3);
+    for (let n = 6; n <= 10; n++) void store.tof(boot, boot.tof({ format: "compact", move: 2, tUs: n * 100000, frame: frame(n, 1500) }));
+    await snapshotAgain(store, boot, directory, 2);
+    // Frames 11-13: a reading at 2.5 m, too weak to count (q < 0.3); snapshot 1 again.
+    for (let n = 11; n <= 13; n++) void store.tof(boot, boot.tof({ format: "compact", move: 3, tUs: n * 100000, frame: frame(n, 2500) }));
+    await snapshotAgain(store, boot, directory, 1);
+    const at1 = seenIn((await maps.viewAtSnapshot(boot.id, 1))!.view);
+    assert.equal(at1(2.55, 0.05).lastOccupied, null, "a far, weak reading");
+    assert.equal(at1(1.55, 0.05).lastOccupied, 10, "the 1.5 m wall");
+    const at3 = seenIn((await maps.viewAtSnapshot(boot.id, 3))!.view), at2 = seenIn((await maps.viewAtSnapshot(boot.id, 2))!.view);
+    assert.deepEqual(at3(0.55, 0.05), { lastFree: null, lastOccupied: 5, cleared: false }, "the wall");
+    assert.equal(at3(0.35, 0.05).lastFree, 5, "the floor before it, seen through");
+    assert.deepEqual(at2(0.55, 0.05), { lastFree: 10, lastOccupied: 5, cleared: true }, "seen free after the wall went");
+    assert.deepEqual(at2(4, 4), { lastFree: null, lastOccupied: null, cleared: false }, "never seen");
+  } finally { maps.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("seenIn: cleared only when each layer seen occupied was seen free after, in that layer", () => {
+  // The helper's 'S' answer: per column cx, cy, then L1 free, L1 occupied, L2 free, L2 occupied.
+  const rows = [[1, 0, 9, 5, 0, 0], [2, 0, 9, 0, 0, 5], [3, 0, 9, 5, 9, 7], [4, 0, 9, 5, 3, 7], [-200, 0, 0, 0, 0, 0]];
+  const b = Buffer.alloc(4 + 20 * rows.length);
+  b.writeUInt32LE(rows.length, 0);
+  rows.forEach(([cx, cy, ...v], i) => { b.writeInt16LE(cx, 4 + 20 * i); b.writeInt16LE(cy, 6 + 20 * i); v.forEach((n, k) => b.writeUInt32LE(n, 8 + 20 * i + 4 * k)); });
+  const seen = seenIn({ originX: 0, originY: 0, cellsX: 0, cellsY: 0, cells: Buffer.alloc(0), columns: [], confidence: [], tiles: [], seen: b });
+  assert.deepEqual(seen(0.15, 0.05), { lastFree: 9, lastOccupied: 5, cleared: true }, "L1 occupied, then free");
+  assert.deepEqual(seen(0.25, 0.05), { lastFree: 9, lastOccupied: 5, cleared: false }, "an overhang: L2 occupied, L1 free never clears it");
+  assert.equal(seen(0.35, 0.05).cleared, true, "both layers seen free after");
+  assert.equal(seen(0.45, 0.05).cleared, false, "L2 seen free before it was occupied");
+  assert.deepEqual(seen(-0.05, 0.05), { lastFree: null, lastOccupied: null, cleared: false });
 });

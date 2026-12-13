@@ -432,3 +432,29 @@ test("detect without a model set up: 503", { skip }, async () => {
   const { post, done } = await setUp();
   try { assert.equal((await post("detect", "1")).status, 503); } finally { await done(); }
 });
+
+test("objects_ask: two boxes side by side are asked once; the model's 'same' joins them, stored, never asked again", { skip }, async () => {
+  const asked: number[] = [];
+  const chat: Chat = async m => (asked.push(m.length), { reasoning: null, tokens: 1, message: { role: "assistant", content: "",
+    tool_calls: [{ id: "c1", type: "function", function: { name: "decide", arguments: JSON.stringify({ same: true, first_label: "cabinet", second_label: "cabinet", reasons: ["same_shape"] }) } }] } });
+  const { post, done, store, boot } = await setUp(chat);
+  try {
+    const [first] = (await store.query(`SELECT sequence FROM snapshots WHERE boot_id = '${boot.id}' AND image IS NOT NULL AND x IS NOT NULL ORDER BY sequence`))
+      .map(r => Number(r.sequence));
+    const boxes = [{ label: "box", bbox: [300, 250, 617, 480], confidence: 80 }, { label: "cabinet", bbox: [300, 520, 617, 750], confidence: 80 }];
+    assert.equal((await post("detect_save", `${first} ${JSON.stringify({ objects: boxes })}`, "?by=x")).status, 200);
+    const before = JSON.parse((await post("objects", String(first))).text);
+    assert.equal(before.objects.length, 2);
+    assert.ok(before.objects.every((o: { unasked?: boolean }) => o.unasked));
+    const r = await post("objects_ask", String(first));
+    assert.equal(r.status, 200, r.text);
+    const lines = r.text.trim().split("\n").map(l => JSON.parse(l));
+    assert.equal(lines.length, 2, r.text);
+    assert.deepEqual([lines[0].same, lines[0].labels], [true, ["cabinet", "cabinet"]]);
+    assert.deepEqual(lines.at(-1), { snapshot: first, asked: 1, failed: 0 });
+    const after = JSON.parse((await post("objects", String(first))).text);
+    assert.deepEqual(after.objects.map((o: { label: string; unasked?: boolean }) => [o.label, o.unasked ?? false]), [["cabinet", false]]);
+    assert.equal(JSON.parse((await post("objects_ask", String(first))).text.trim()).asked, 0, "nothing open");
+    assert.equal(asked.length, 1);
+  } finally { await done(); }
+});

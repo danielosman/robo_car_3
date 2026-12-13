@@ -229,7 +229,8 @@ function drawObjects() {
   }
   // One rectangle per object, in the corrected map frame already (objects/db.ts): drawn as
   // it comes. Seen in the snapshot shown: solid, with its label; maybe (seen from one side
-  // only): dashed.
+  // only): dashed. Unconfirmed (mostly free floor to the ToF, objects/link.ts): not filled,
+  // "?" under it. Missed from 2 or more stands: "missed 3×" under it.
   for (const o of objects?.map ?? []) {
     const pts = objectCorners(o);
     const here = o.sightings.some(v => v.sequence === Number(s?.sequence)), color = LABEL_COLORS[o.label] ?? "#fff";
@@ -239,17 +240,17 @@ function drawObjects() {
     ctx.setLineDash(o.sure ? [] : [5 * dpr, 4 * dpr]);
     ctx.beginPath();
     for (const [x, y] of pts) ctx.lineTo(...toScreen(x, y));
-    ctx.closePath(); ctx.fillStyle = color + "33"; ctx.fill();
+    ctx.closePath(); ctx.fillStyle = color + "33"; if (!o.unconfirmed) ctx.fill();
     ctx.stroke();
     ctx.setLineDash([]);
-    if (here) {
-      const [px, py] = toScreen(o.cx, o.cy);
-      ctx.fillStyle = color;
-      ctx.font = `${11 * dpr}px system-ui, sans-serif`;
-      ctx.textAlign = "center";
-      ctx.fillText(o.label, px, py - 4 * dpr);
-      ctx.textAlign = "start";
-    }
+    const [px, py] = toScreen(o.cx, o.cy);
+    ctx.fillStyle = color;
+    ctx.font = `${11 * dpr}px system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    if (here) ctx.fillText(o.label, px, py - 4 * dpr);
+    const notes = [o.unconfirmed && "?", o.missed >= 2 && `missed ${o.missed}×`].filter(Boolean);
+    if (notes.length) ctx.fillText(notes.join(" "), px, py + 10 * dpr);
+    ctx.textAlign = "start";
     ctx.globalAlpha = 1;
   }
 }
@@ -394,8 +395,9 @@ function showSnapshot() {
   ]);
 }
 
-// The model's boxes ([ymin, xmin, ymax, xmax] on 0-1000) with their labels; the bottom
-// edge, which places the object, thicker; dashed when it wasn't placed on the floor.
+// The model's boxes ([ymin, xmin, ymax, xmax] on 0-1000) with their labels and the width
+// they imply; the bottom edge, which places the object, thicker; dashed when it wasn't
+// placed on the floor; grey when that width can't be its label's (size, objects/place.ts).
 function drawBoxes(c, w, h) {
   const here = objects?.here ?? [], run = objects?.run;
   $("objinfo").textContent = objects === null ? "objects: working them out…" : !run ? `no objects: robot detect ${detail?.snapshot?.sequence ?? ""}`
@@ -407,7 +409,7 @@ function drawBoxes(c, w, h) {
   for (const o of here) {
     const [ymin, xmin, ymax, xmax] = o.bbox;  // y first on 0-1000 (objects/labels.ts)
     const x = xmin / 1000 * w, y = ymin / 1000 * h, bw = (xmax - xmin) / 1000 * w, bh = (ymax - ymin) / 1000 * h;
-    const color = LABEL_COLORS[o.label] ?? "#fff";
+    const color = o.size === "too_small" || o.size === "too_big" ? "#999" : LABEL_COLORS[o.label] ?? "#fff";
     c.strokeStyle = color;
     c.setLineDash(o.floor === "floor" ? [] : [4, 3]);
     c.lineWidth = 1;
@@ -415,11 +417,12 @@ function drawBoxes(c, w, h) {
     c.lineWidth = 2.5;
     c.beginPath(); c.moveTo(x, y + bh); c.lineTo(x + bw, y + bh); c.stroke();
     c.setLineDash([]);
-    const text = `${o.label}${o.confidence !== null ? ` ${o.confidence}%` : ""}${o.distance !== null ? ` ${Math.round(o.distance * 100)} cm` : ""}${o.floor === "cut_off" ? " (at most)" : o.floor === "floor" ? "" : ` (${o.floor.replace("_", " ")})`}`;
+    const text = `${o.label}${o.width !== null ? ` ${Math.round(o.width * 100)} cm wide` : ""}${o.confidence !== null ? ` ${o.confidence}%` : ""}${o.distance !== null ? ` ${Math.round(o.distance * 100)} cm` : ""}${o.floor === "cut_off" ? " (at most)" : o.floor === "floor" ? "" : ` (${o.floor.replace("_", " ")})`}`;
+    const tw = c.measureText(text).width + 6, tx = Math.max(0, Math.min(x, w - tw));  // kept inside the picture
     c.fillStyle = "#000a";
-    c.fillRect(x, Math.max(0, y - 13), c.measureText(text).width + 6, 13);
+    c.fillRect(tx, Math.max(0, y - 13), tw, 13);
     c.fillStyle = color;
-    c.fillText(text, x + 3, Math.max(10, y - 3));
+    c.fillText(text, tx + 3, Math.max(10, y - 3));
   }
 }
 

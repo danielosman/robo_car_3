@@ -671,7 +671,10 @@ Node 24, TypeScript run directly; `npm start` serves http://127.0.0.1:8081/.
     `tof_rays.c`, `house_map.c`, `tof_format.c`, `room.c`) in a helper program built
     with cc once per server run, one per boot with its mounting: the whole-house map at
     any snapshot (`robot map [n]`, the page), the robot's stop rule for `robot check`,
-    and each zone placed in the world (`rays`) for the outline maps.
+    and each zone placed in the world (`rays`) for the outline maps. Built with
+    `-DCELL_MAP_SEEN`, the helper also keeps each column's history (`cell_map_seen`: the
+    last frame L1 and L2 were judged free and occupied with q ≥ 0.3; the robot keeps
+    none), read by `seenIn(view)` for the objects.
   - `outline/`: one closed outline per height band (L1, L2, above) round the floor
     the robot has seen free, with islands; long straight edges kept as **walls** with
     how sure each is; a Kalman filter over the pose, the gyro's turn scale and band
@@ -746,20 +749,45 @@ Node 24, TypeScript run directly; `npm start` serves http://127.0.0.1:8081/.
   `api/reads.ts`), then the sum. `place.ts` puts a box's bottom edge on the floor
   through the camera (the boot's own copy of the mounting; its numbers in
   [CAMERA_PARAMS.md](CAMERA_PARAMS.md)) and the pose and pitch: the camera's distance
-  to its front edge and its width; camera only.
+  to its front edge and its width; camera only. It also says the box's `size`: its
+  width against its label's (`TYPICAL_SIZE`): `too_small` under half the smallest,
+  `too_big` over twice the largest, `unknown` when not on the floor or cut at a side;
+  only shown (`robot detect`, `robot objects`, grey on the page), nothing left out.
   `db.ts`: `detect_runs` and `detections` in DuckDB; a new run on a snapshot replaces
   the old. **Objects are not stored:** `objectsAt` works them out on every read
   ([OBJECT_PLACING_PLAN.md](OBJECT_PLACING_PLAN.md), MVP): the boot's boxes up to the
   snapshot, each with its snapshot's raw pose corrected by the PC's correction then
-  (`outlines.correction`), go to `link.ts` `objectsOf`, in snapshot order. Each box
-  joins the object whose point it fits (the gate: its bearing within the box's edges,
-  its range near the box's distance; never two boxes of one picture) or starts a new
-  one; the object's point is the least-squares fit of its boxes' middle rays and
+  (`outlines.correction`), go to `link.ts` `objectsOf`, in snapshot order. A box over
+  2.5 m away is left out (its distance too rough). Each box 15 cm wide or more joins the
+  object whose point it fits (the gate: its bearing within the box's edges, its range
+  near the box's distance; never two boxes of one picture) or starts a new one. Then
+  each narrower box (a leg, a sliver) joins the object whose rectangle holds its floor
+  point, also from that object's own picture, without changing its point, size or label;
+  else it is left out (`robot objects`: `left_out`). The object's point is the least-squares fit of its boxes' middle rays and
   distances, a stand (snapshots within 10 cm and 10°) counting once; its rectangle is
-  sized by the label (`labels.ts` `TYPICAL_SIZE`), its front edge square to the mean
-  view; sure when seen from two stands 20° apart, else maybe. Left out: doors,
-  doorways, persons, animals, boxes not on the floor. A new correction or calibration
-  moves every object without asking the model. `robot detect_save <n>
+  as wide as its boxes' median (at least the label's smallest, `labels.ts`
+  `TYPICAL_SIZE`) and as deep as it is wide, within the label's depth range (the gate
+  uses the same depth), its front edge square to the mean view (wide boxes only:
+  `shapeOf`); then `fit.ts` fits it to the PC's cell map at the snapshot
+  (`maps/cell_map.ts` `blockedIn`: blocked and free cells): options turned (0-150°,
+  and along long walls of the outline map), moved ±20 cm along and ±10 cm across the
+  view, and for a near box cut at the top also read with its bottom edge as the back,
+  each scored by the occupied cells it covers inside the object's wedges less a tenth of
+  the free ones, less costs for moving and for odd turns; it replaces the camera's only
+  with 2 more occupied cells (`robot objects`: `fit`, `cells`, `unconfirmed` when mostly
+  free floor); the best 4 distinct options are kept for the model (step 3b);
+  each object counts its misses: the stands whose camera, after its first box, saw its
+  point (in view, 0.4-2.5 m, nothing blocked between on the cell map at the snapshot)
+  in a snapshot detect ran on (ok) and found no box in its gate (`robot objects`:
+  `missed`, `missed_since_seen`, `last_seen`; the page: "missed 3×"); nothing is removed; sure when seen from two stands 20° apart, else maybe. Left out: doors,
+  doorways, persons, animals, boxes not on the floor. The model's stored answers
+  (`object_answers`, `db.ts` `sameAnswersOf`) join objects it called the same and set
+  labels (`link.ts` `joinBySame`); a pair of objects within 50 cm with no answer is a
+  question (`Linked.questions`, the object `unasked`), asked only by `robot
+  objects_ask` (`same.ts`: each side's two views cropped and zoomed, `crop.ts`; the tool
+  `decide`). An answer is keyed by both sides' sightings, so a new sighting makes it a
+  new question. A new correction or calibration moves every object without asking the
+  model. `robot detect_save <n>
   --by=<name> '<json>'` saves boxes found elsewhere (an outside agent that looked at
   `robot camera n`), the JSON as `report_objects` takes it. `robot detect` saves
   through the same `detectSave` (`api.ts`): checked, saved; `model` is who

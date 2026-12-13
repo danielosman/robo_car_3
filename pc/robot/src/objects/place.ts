@@ -1,9 +1,9 @@
 // Places a detection's box on the floor (doc/OBJECTS_PLAN.md, "Placing one box"): the
 // box's bottom edge is where the object meets the floor, so the rays through its two
 // bottom corners, from the camera down to the floor, give the object's front edge in
-// the map. Camera only: no ToF yet. Behind the front edge the object is as deep as its
-// label's default (labels.ts); a door or wall is the front edge alone.
-import { DEPTH_M, type Detection, type Label } from "./labels.ts";
+// the map: its middle, width and direction. Camera only: no ToF yet. The object's
+// rectangle (its depth) is worked out from all its boxes (link.ts).
+import { TYPICAL_SIZE, type Detection, type Label } from "./labels.ts";
 import type { Mounting } from "../mounting.ts";
 
 // The camera in the robot frame (x forward, y left, z up, m), from a mounting: the
@@ -19,21 +19,27 @@ export function cameraGeometry(m: Mounting): CameraGeometry {
 
 const MAX_M = 5;          // further than this along the floor: too far to place
 const CUT_OFF = 995;      // a bottom edge this low (0-1000) touches the picture's bottom
+const SIDE = 5;           // a side this close to the picture's left or right edge (0-1000) is cut there
 
 // floor: the bottom edge meets the floor where it says; cut_off: the box reaches the
 // bottom of the picture, so the object is at most this far; above_horizon: the bottom
 // edge doesn't look down at the floor; too_far: further than MAX_M.
 export type Floor = "floor" | "cut_off" | "above_horizon" | "too_far";
 
+// The width the box implies against its label's (TYPICAL_SIZE): too_small under half the
+// smallest, too_big over twice the largest, else ok. unknown: the width is only a bound
+// (a side cut at the picture's edge: at least; the bottom cut: at most), or none. Only shown: labels
+// wobble, and chair and table legs come as real 3-12 cm boxes.
+export type Size = "ok" | "too_small" | "too_big" | "unknown";
+
 export interface Placed {
   label: Label;
   floor: Floor;
-  kind: "rect" | "line" | null;  // null: not placed
   distanceM: number | null;      // from the camera to the front edge's middle, along the floor
-  // The shape in the map frame (m, rad): its centre, width along the front edge, depth
-  // away from the robot, and the front edge's direction (left end to right end, as the
-  // camera sees it, + = left of x).
-  cx: number | null; cy: number | null; width: number | null; depth: number | null; angle: number | null;
+  // The front edge in the map frame (m, rad; null: not placed): its middle, its width, and
+  // its direction (left end to right end, as the camera sees it, + = left of x).
+  cx: number | null; cy: number | null; width: number | null; angle: number | null;
+  size: Size;
 }
 
 export interface SnapshotPoseLike { x: number; y: number; yaw: number; pitch: number }
@@ -54,7 +60,7 @@ export function place(d: Pick<Detection, "label" | "bbox">, pose: SnapshotPoseLi
   // The box is y first on 0-1000 (labels.ts): [ymin, xmin, ymax, xmax]. ymin isn't used.
   const [, x1, y2, x2] = d.bbox;
   const none = (floor: Floor, distanceM: number | null = null): Placed =>
-    ({ label: d.label, floor, kind: null, distanceM, cx: null, cy: null, width: null, depth: null, angle: null });
+    ({ label: d.label, floor, distanceM, cx: null, cy: null, width: null, angle: null, size: "unknown" });
   // 0-1000 to the picture's pixels, x across and y down; from here on everything is x first.
   const px = (v: number) => v / 1000 * cam.width, py = (v: number) => v / 1000 * cam.height;
   const bottom = py(Math.min(y2, 1000));
@@ -69,23 +75,7 @@ export function place(d: Pick<Detection, "label" | "bbox">, pose: SnapshotPoseLi
   const map = ([rx, ry]: [number, number]): [number, number] => [pose.x + c * rx - s * ry, pose.y + s * rx + c * ry];
   const [ax, ay] = map(a), [bx, by] = map(b), [mx, my] = map(mid);
   const width = Math.hypot(bx - ax, by - ay), angle = Math.atan2(by - ay, bx - ax);
-  const depth = DEPTH_M[d.label];
-  // The centre is half the depth behind the front edge's middle, away from the camera:
-  // along the edge's normal (left of its direction: from the left end to the right end
-  // the camera looks across it, so that normal points away).
-  const [camX, camY] = map([cam.x, cam.y]), half = (depth ?? 0) / 2;
-  const nx = -Math.sin(angle), ny = Math.cos(angle), away = nx * (mx - camX) + ny * (my - camY) >= 0 ? 1 : -1;
-  return {
-    label: d.label, floor: y2 >= CUT_OFF ? "cut_off" : "floor", kind: depth === null ? "line" : "rect", distanceM,
-    cx: mx + away * nx * half, cy: my + away * ny * half, width, depth: depth ?? 0, angle,
-  };
-}
-
-// The shape's corners in the map frame (m): a line's two ends, a rectangle's four.
-export function corners(p: Pick<Placed, "kind" | "cx" | "cy" | "width" | "depth" | "angle">): [number, number][] {
-  if (p.kind === null || p.cx === null || p.cy === null || p.width === null || p.angle === null) return [];
-  const ex = Math.cos(p.angle) * p.width / 2, ey = Math.sin(p.angle) * p.width / 2;
-  if (p.kind === "line") return [[p.cx - ex, p.cy - ey], [p.cx + ex, p.cy + ey]];
-  const d = (p.depth ?? 0) / 2, nx = Math.sin(p.angle) * d, ny = -Math.cos(p.angle) * d;
-  return [[p.cx - ex - nx, p.cy - ey - ny], [p.cx + ex - nx, p.cy + ey - ny], [p.cx + ex + nx, p.cy + ey + ny], [p.cx - ex + nx, p.cy - ey + ny]];
+  const floor: Floor = y2 >= CUT_OFF ? "cut_off" : "floor", [low, high] = TYPICAL_SIZE[d.label].width, cm = width * 100;
+  const size: Size = floor !== "floor" || x1 <= SIDE || x2 >= 1000 - SIDE ? "unknown" : cm < low / 2 ? "too_small" : cm > 2 * high ? "too_big" : "ok";
+  return { label: d.label, floor, distanceM, cx: mx, cy: my, width, angle, size };
 }

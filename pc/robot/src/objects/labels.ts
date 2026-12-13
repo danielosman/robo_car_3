@@ -7,12 +7,6 @@
 export const LABELS = ["chair", "table", "sofa", "door", "doorway", "plant", "shelf", "cabinet", "box", "person", "animal", "object"] as const;
 export type Label = typeof LABELS[number];
 
-// How deep an object is behind its front edge, m: the camera sees only the front.
-// First guesses, to tune. Doors and doorways are lines (no depth).
-export const DEPTH_M: Record<Label, number | null> = {
-  chair: 0.5, table: 0.8, sofa: 0.9, door: null, doorway: null, plant: 0.4, shelf: 0.35, cabinet: 0.45, box: 0.3, person: 0.3, animal: 0.3, object: 0.2,
-};
-
 // A typical size per label, cm, each [low, high] (doc/OBJECT_PLACING_PLAN.md, "Check"):
 // width along the front, depth, height. Doors and doorways are lines: no depth.
 export interface SizeRange { width: [number, number]; depth: [number, number] | null; height: [number, number] | null }

@@ -18,6 +18,10 @@
 //                               (60 x 60 B) and confidence (60 x 60 B, 0-15), the tile
 //                               count (u16), each tile's tx, ty (i16) and columns (200 B)
 //   'K' cells (3 x 60 x 60 B)   each column's class and confidence       -> 60 x 60 B columns, 60 x 60 B confidence
+//   'S'                         each cell's last good verdicts (cell_map_seen) since the
+//                               map was cleared: u32 count, then per column i16 cx, cy
+//                               (world cells), u32 L1 free, L1 occupied, L2 free, L2
+//                               occupied: the last frame number (0: never)
 //   'R' frame (277 B, compact)  each zone's reading in the world (tof_rays_of): 64 x
 //                               verdict u8 (255: no valid reading or no pose), the
 //                               point x, y, z, the lowest and highest ray end, the
@@ -37,6 +41,20 @@
 #define NO_VERDICT 255
 #define WINDOW_COLS (CELL_MAP_GRID * CELL_MAP_GRID)
 #define WINDOW_CELLS (CELL_LAYERS * WINDOW_COLS)
+#define SEEN_SPAN 256 // the history covers world cells −128…127 on each axis (±12.8 m); farther is left out
+#define SEEN_BYTES 20 // a column in the 'S' answer
+
+// Per column, the last frame each of L1 and L2 was judged free and occupied (cell_map_seen).
+typedef struct { uint32_t free1, occ1, free2, occ2; } seen_t;
+static seen_t seen[SEEN_SPAN][SEEN_SPAN];
+
+void cell_map_seen(int layer, int cx, int cy, cell_state3_t verdict, uint32_t frame) {
+    int i = cx + SEEN_SPAN / 2, j = cy + SEEN_SPAN / 2;
+    if (layer < 1 || i < 0 || i >= SEEN_SPAN || j < 0 || j >= SEEN_SPAN) return;
+    seen_t *s = &seen[i][j];
+    uint32_t *last = layer == 1 ? (verdict == CELL_STATE_FREE ? &s->free1 : &s->occ1) : (verdict == CELL_STATE_FREE ? &s->free2 : &s->occ2);
+    *last = frame;
+}
 
 static int out_fd; // the answers; stdout itself goes to stderr
 
@@ -55,7 +73,9 @@ static void write_all(const void *buf, size_t n) {
 }
 
 // The answer being built: its bytes, then sent with its length first.
-static uint8_t answer[WINDOW_CELLS + 2 * WINDOW_COLS + 16 + HOUSE_TILES * (4 + HOUSE_TILE_BYTES)];
+#define VIEW_BYTES (WINDOW_CELLS + 2 * WINDOW_COLS + 16 + HOUSE_TILES * (4 + HOUSE_TILE_BYTES))
+#define ALL_SEEN_BYTES (4 + SEEN_SPAN * SEEN_SPAN * SEEN_BYTES)
+static uint8_t answer[VIEW_BYTES > ALL_SEEN_BYTES ? VIEW_BYTES : ALL_SEEN_BYTES];
 static uint32_t answer_len;
 
 static void put(const void *bytes, size_t n) {
@@ -119,6 +139,21 @@ static void view(void) {
     }
 }
 
+static void put_seen(void) {
+    uint32_t n = 0;
+    put(&n, 4); // the count, filled in below
+    for (int i = 0; i < SEEN_SPAN; i++)
+        for (int j = 0; j < SEEN_SPAN; j++) {
+            const seen_t *s = &seen[i][j];
+            if (!(s->free1 | s->occ1 | s->free2 | s->occ2)) continue;
+            int16_t c[2] = {(int16_t)(i - SEEN_SPAN / 2), (int16_t)(j - SEEN_SPAN / 2)};
+            put(c, sizeof c);
+            put(s, sizeof *s);
+            n++;
+        }
+    memcpy(answer, &n, 4);
+}
+
 static void rays(const posed_frame_t *f) {
     for (int i = 0; i < TOF_ZONES; i++) {
         uint8_t verdict = NO_VERDICT;
@@ -155,7 +190,8 @@ int main(int argc, char **argv) {
         float a[4];
         switch (op) {
         case 'F': if (read_frame(&f)) cell_map_add(&f); break;
-        case 'C': read_floats(a, 2); cell_map_clear(a[0], a[1]); break;
+        case 'C': read_floats(a, 2); cell_map_clear(a[0], a[1]); memset(seen, 0, sizeof seen); break;
+        case 'S': put_seen(); break;
         case 'D': {
             read_floats(a, 4);
             room_drive_t d = room_drive(a[0], a[1], a[2], a[3]);

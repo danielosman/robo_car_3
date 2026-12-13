@@ -5,6 +5,7 @@
 // steer, snap, stop, clear_map, mode and config pre_ms|post_ms go into the queue (stop skips it):
 // one JSON line per command streams back as each ends; ?nowait answers only what was
 // queued. check, the reads (reads.ts), and detect, detect_save and objects (objects/api.ts) answer one JSON object at once;
+// objects_ask streams one JSON line per question, then its sum;
 // detect_all streams one JSON line per snapshot, then its sum. A command
 // the API can't take is answered 400 ("result":"failed"); an unknown one 404.
 import { Hono } from "hono";

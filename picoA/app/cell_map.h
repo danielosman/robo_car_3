@@ -59,6 +59,12 @@ const uint8_t *cell_map_window(int *origin_cx, int *origin_cy);
 // Each zone's reading as tof_rays places and judges it; unsure zones tell nothing,
 // "nothing in range" is free for 1 m, "beyond" free up to the frame's limit.
 void cell_map_add(const posed_frame_t *frame);
+#ifdef CELL_MAP_SEEN
+// Built only into the PC's helper (pc/robot/native/cell_map_helper.c, which defines it):
+// called by cell_map_add for each cell (world cell cx, cy) a frame judged well, as sure as
+// a frame must be to overturn a cell (ERASE_Q): its verdict and the frame's number.
+void cell_map_seen(int layer, int cx, int cy, cell_state3_t verdict, uint32_t frame);
+#endif
 // A cell's state and the confidence of the measurement that set it (0-1); unknown
 // outside the window.
 cell_state3_t cell_map_cell(float x_m, float y_m, int layer, float *confidence);

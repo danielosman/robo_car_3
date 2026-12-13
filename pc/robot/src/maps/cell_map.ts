@@ -10,6 +10,8 @@
 //                                    (the robot's stop rule, room.h), obstacleWithin, view (its cells)
 //   maps.viewAtSnapshot(boot, n)     its cells, kept for the last few maps read (the page's timeline)
 //   maps.rays(boot, frame)           each zone's reading placed in the world (tof_rays), by the frame's own pose
+//   blockedIn(view)                  its blocked and overhang columns (at a point, or near one) and free ones (objects/ use it)
+//   seenIn(view)                     each column's last frames judged free and occupied (objects/)
 //   maps.placeBy(placement)          the frames and the snapshot's pose placed by the PC's corrected
 //                                    pose (maps/outline), not by the pose they came with; call it before
 //                                    the first read. (OutlineMaps is given this class as its Rays and is its
@@ -25,6 +27,7 @@ import type { Pose } from "../link.ts";
 import { loadMounting, type Mounting } from "../mounting.ts";
 import { packTof, type PosedFrame } from "../tof_format.ts";
 import { corrected } from "./outline/mapper.ts";
+import { COLUMN, tileColumns } from "../snapshot.ts";
 
 const REPO = fileURLToPath(new URL("../../../../", import.meta.url));
 const HELPER = path.join(REPO, "build", "host", "cell_map_helper");
@@ -33,6 +36,7 @@ const SOURCES = ["pc/robot/native/cell_map_helper.c", "picoA/app/cell_map.c", "p
 const VIEWS_KEPT = 16; // per boot
 
 export const LAYERS = 3, GRID = 60, TILE_COLS = 20; // picoA/app/cell_map.h, house_map.h
+const CELL_M = 0.1;                                  // a cell's side, m
 const TILE_BYTES = TILE_COLS * TILE_COLS / 2;
 const VERDICTS = ["floor", "obstacle", "unsure"] as const;
 
@@ -42,7 +46,65 @@ export interface CellMapView {
   cells: Buffer;                                                      // [layer][ix][iy], one byte a cell
   columns: number[]; confidence: number[];                            // 60 x 60, ix * 60 + iy (picoA/app/cell_map.h)
   tiles: { tx: number; ty: number; columns: Buffer }[];              // the whole-house map outside it, 4 bits a column
+  seen: Buffer;                                                       // the helper's 'S' answer (seenIn reads it)
 }
+// When a column was last judged well (q ≥ 0.3, picoA/app/cell_map.c ERASE_Q) by a frame, as
+// the sensor's frame number (picoA/app/tof.c: from 1 at power-up; a snapshot's is
+// snapshots.tof_frame_no, not its message number): lastFree, the last that saw L1 free (where
+// every object stands: legs, bases); lastOccupied, the last that saw L1 or L2 occupied;
+// cleared, whether each layer seen occupied was seen free after that, in the same layer (an
+// overhang, L2 occupied over free L1, isn't cleared by L1). null, false: never, since power-up
+// (also beyond 12.8 m from the start: native/cell_map_helper.c SEEN_SPAN). The whole house,
+// not only the window. Kept by the PC's helper only; the robot keeps no history. Read it once
+// per view: it builds a table.
+export interface Seen { lastFree: number | null; lastOccupied: number | null; cleared: boolean }
+const NEVER: Seen = { lastFree: null, lastOccupied: null, cleared: false };
+export function seenIn(view: CellMapView): (x: number, y: number) => Seen {
+  const cells = new Map<number, Seen>(), b = view.seen, key = (cx: number, cy: number) => cx * 65536 + cy;
+  for (let i = 0, at = 4; i < b.readUInt32LE(0); i++, at += 20) {
+    const [free1, occ1, free2, occ2] = [4, 8, 12, 16].map(k => b.readUInt32LE(at + k));
+    cells.set(key(b.readInt16LE(at), b.readInt16LE(at + 2)), {
+      lastFree: free1 || null, lastOccupied: Math.max(occ1, occ2) || null,
+      cleared: (occ1 > 0 || occ2 > 0) && free1 > occ1 && (occ2 === 0 || free2 > occ2),
+    });
+  }
+  return (x, y) => cells.get(key(Math.floor(x / CELL_M), Math.floor(y / CELL_M))) ?? NEVER;
+}
+
+// The cell map's columns (snapshot.ts COLUMN) of a view, in the map's frame: at(x, y), whether
+// a point's cell is BLOCKED or OVERHANG; free(x, y), whether it is DRIVABLE or OPEN (seen as
+// floor with nothing on it); near(x, y, r), the centres of the blocked ones within r of a point
+// (on each axis). The window where it reaches, else the whole-house tiles (tile (tx, ty) starts
+// at cell (tx × 20 − 10, ty × 20 − 10)). No view: nothing blocked, nothing free.
+export interface Blocked {
+  at(x: number, y: number): boolean; free(x: number, y: number): boolean; near(x: number, y: number, r: number): [number, number][];
+}
+export function blockedIn(view: CellMapView | null): Blocked {
+  if (!view) return { at: () => false, free: () => false, near: () => [] };
+  const tiles = new Map<number, number>(), key = (ix: number, iy: number) => ix * 65536 + iy;
+  for (const t of view.tiles) {
+    const cols = tileColumns(t), x0 = t.tx * TILE_COLS - TILE_COLS / 2, y0 = t.ty * TILE_COLS - TILE_COLS / 2;
+    for (let k = 0; k < cols.length; k++) tiles.set(key(x0 + Math.floor(k / TILE_COLS), y0 + k % TILE_COLS), cols[k]);
+  }
+  const { originX, originY, cellsX, cellsY, columns } = view;
+  const column = (ix: number, iy: number) => {
+    const wx = ix - originX, wy = iy - originY;
+    return wx >= 0 && wx < cellsX && wy >= 0 && wy < cellsY ? columns[wx * cellsY + wy] : tiles.get(key(ix, iy)) ?? COLUMN.UNKNOWN;
+  };
+  const blocked = (ix: number, iy: number) => { const c = column(ix, iy); return c === COLUMN.BLOCKED || c === COLUMN.OVERHANG; };
+  return {
+    at: (x, y) => blocked(Math.floor(x / CELL_M), Math.floor(y / CELL_M)),
+    free(x, y) { const c = column(Math.floor(x / CELL_M), Math.floor(y / CELL_M)); return c === COLUMN.DRIVABLE || c === COLUMN.OPEN; },
+    near(x, y, r) {
+      const out: [number, number][] = [];
+      for (let i = Math.floor((x - r) / CELL_M); i <= Math.floor((x + r) / CELL_M); i++)
+        for (let j = Math.floor((y - r) / CELL_M); j <= Math.floor((y + r) / CELL_M); j++)
+          if (blocked(i, j)) out.push([(i + 0.5) * CELL_M, (j + 0.5) * CELL_M]);
+      return out;
+    },
+  };
+}
+
 // A zone's reading in the world (picoA/app/tof_rays.h): where its centre ray ends, the lowest
 // and highest ray end, the sensor it was measured from; null: no valid reading, or no pose.
 export type ZoneRays = { verdict: (typeof VERDICTS)[number]; point: [number, number, number]; lowM: number; highM: number;
@@ -73,7 +135,7 @@ function buildHelper(): void {
   if (built) return;
   mkdirSync(path.dirname(HELPER), { recursive: true });
   const fresh = `${HELPER}.${process.pid}`;
-  execFileSync("cc", ["-std=c11", "-O2", "-Wall", "-Wextra", "-Wdouble-promotion", "-Werror", "-Icommon", "-IpicoA/app",
+  execFileSync("cc", ["-std=c11", "-O2", "-Wall", "-Wextra", "-Wdouble-promotion", "-Werror", "-DCELL_MAP_SEEN", "-Icommon", "-IpicoA/app",
                       "-o", fresh, ...SOURCES, "-lm"], { cwd: REPO, stdio: ["ignore", "ignore", "pipe"] });
   renameSync(fresh, HELPER);
   built = true;
@@ -137,14 +199,14 @@ class Helper implements CellMap {
   }
 
   async view(): Promise<CellMapView> {
-    const b = await this.ask("V"), cellBytes = LAYERS * GRID * GRID, colBytes = GRID * GRID, tiles: CellMapView["tiles"] = [];
+    const [b, seen] = await Promise.all([this.ask("V"), this.ask("S")]), cellBytes = LAYERS * GRID * GRID, colBytes = GRID * GRID, tiles: CellMapView["tiles"] = [];
     const tileStart = 8 + cellBytes + 2 * colBytes;
     for (let i = 0, at = tileStart + 2; i < b.readUInt16LE(tileStart); i++, at += 4 + TILE_BYTES)
       tiles.push({ tx: b.readInt16LE(at), ty: b.readInt16LE(at + 2), columns: Buffer.from(b.subarray(at + 4, at + 4 + TILE_BYTES)) });
     return { originX: b.readInt32LE(0), originY: b.readInt32LE(4), cellsX: GRID, cellsY: GRID,
              cells: Buffer.from(b.subarray(8, 8 + cellBytes)),
              columns: [...b.subarray(8 + cellBytes, 8 + cellBytes + colBytes)],
-             confidence: [...b.subarray(8 + cellBytes + colBytes, tileStart)], tiles };
+             confidence: [...b.subarray(8 + cellBytes + colBytes, tileStart)], tiles, seen };
   }
 
   async columnsOf(cells: Uint8Array): Promise<{ columns: number[]; confidence: number[] }> {

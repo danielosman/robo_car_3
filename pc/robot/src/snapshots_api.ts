@@ -154,7 +154,7 @@ export async function handleSnapshotApi(req: http.IncomingMessage, res: http.Ser
       const boot = one[1], sequence = Number(one[2]);
       const body = one[3] === "/map" ? pageMap(await cellMapAt(store, maps, boot, sequence))
         : one[3] === "/outline" ? pageOutline(await outlines.at(boot, sequence))
-        : one[3] === "/objects" ? await pageObjects(store, outlines, boot, sequence)
+        : one[3] === "/objects" ? await pageObjects(store, outlines, maps, boot, sequence)
         : await snapshotForPage(store, maps, boot, sequence);
       if (body) send(200, body); else send(404, { error: "no such snapshot" });
       return true;

@@ -2,7 +2,7 @@
 // with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { objectsOf, type Sighting } from "./link.ts";
+import { objectsOf, sameKey, type SameAnswer, type Sighting } from "./link.ts";
 import { place, type CameraGeometry, type SnapshotPoseLike } from "./place.ts";
 import type { Label } from "./labels.ts";
 
@@ -132,4 +132,186 @@ test("left out: doors, doorways, persons, animals, boxes not on the floor; sever
   const both = objectsOf([sighting(l, pose, pose, "box", 20, 0), sighting(r, pose, pose, "box", 20, 1), mid], CAM);
   assert.equal(both.severalInGate, 1);
   assert.deepEqual(both.objects.map(o => o.sightings.length), [2, 1], "joins the one nearer its middle");
+});
+
+test("depth from width: a 20 cm box gets a rectangle as deep as it is wide; a 150 cm sofa 100 cm (the label's deepest)", () => {
+  const pose = facing(0, 0, 2, 0);
+  const [small] = objectsOf([sighting({ x: 1.5, y: 0, side: 0.2 }, pose, pose, "box")], CAM).objects;
+  assert.ok(small.width > 0.18 && small.width < 0.26, `${small.width}`);
+  assert.equal(small.depth, small.width);
+  const [sofa] = objectsOf([sighting({ x: 2.2, y: 0, side: 1.5 }, pose, pose, "sofa")], CAM).objects;
+  assert.ok(sofa.width >= 1.5, `${sofa.width}`);
+  assert.equal(sofa.depth, 1.0);
+  const [thin] = objectsOf([sighting({ x: 1.5, y: 0, side: 0.16 }, pose, pose, "object")], CAM).objects;
+  assert.ok(thin.depth < 0.2 && thin.depth === thin.width, `a 16 cm object is 16 cm deep, not 53: ${thin.depth}`);
+  const [table] = objectsOf([sighting({ x: 1.5, y: 0, side: 0.2 }, pose, pose, "table")], CAM).objects;
+  assert.deepEqual([table.width, table.depth], [0.6, 0.6], "a narrow table box: the table's smallest, accepted for now");
+});
+
+test("the gate uses the same depth: a thin thing seen again 70 cm further is a new object, a 60 cm one joins", () => {
+  const pose = facing(0, 0, 2, 0);
+  const pair = (side: number, label: Label) =>
+    objectsOf([sighting({ x: 0.6 + side / 2, y: 0, side }, pose, pose, label), sighting({ x: 1.3 + side / 2, y: 0, side }, pose, pose, label)], CAM).objects.length;
+  assert.equal(pair(0.16, "object"), 2, "16 cm deep: the range must fit within ~67 cm (with the label's middle, 53 cm deep: ~85)");
+  assert.equal(pair(0.6, "box"), 1, "60 cm deep: ~89 cm");
+});
+
+// A lookup of blocked cells (0.1 m, as the PC's cell map) from a list of [ix, iy]; the rest
+// free floor when `floor`, else unknown.
+const blockedAt = (cells: [number, number][], floor = false) => {
+  const at = (x: number, y: number) => cells.some(([i, j]) => i === Math.floor(x / 0.1) && j === Math.floor(y / 0.1));
+  return { at, free: (x: number, y: number) => floor && !at(x, y), near: () => cells.map(([i, j]): [number, number] => [(i + 0.5) * 0.1, (j + 0.5) * 0.1]) };
+};
+const frontOf = (o: { cx: number; cy: number; depth: number; angle: number }) => {
+  const view = o.angle + Math.PI / 2;
+  return { x: o.cx - Math.cos(view) * o.depth / 2, y: o.cy - Math.sin(view) * o.depth / 2, view };
+};
+
+test("step 2: the rectangle fitted to the ToF (fit.ts): a box onto its face 15 cm nearer; on free floor only, unconfirmed", () => {
+  const pose = facing(0, 0, 2, 0), box: Thing = { x: 2, y: 0, side: 0.4 };
+  const seen = [sighting(box, pose, pose, "box", 1)];
+  const [plain] = objectsOf(seen, CAM).objects, f = frontOf(plain);
+  assert.deepEqual([plain.fit.along, plain.fit.across, plain.fit.turn, plain.unconfirmed], [0, 0, 0, false], "no cells: the camera's");
+  const face: [number, number][] = [-2, -1, 0, 1].map(j => [Math.floor((f.x - 0.1) / 0.1), j]);
+  const [moved] = objectsOf(seen, CAM, { blocked: blockedAt(face, true) }).objects;
+  assert.ok(moved.fit.along <= -0.1 && moved.fit.occupied === 4, JSON.stringify(moved.fit));
+  assert.deepEqual([moved.cx, moved.cy, moved.angle], [moved.fit.cx, moved.fit.cy, moved.fit.angle]);
+  assert.equal(moved.unconfirmed, false);
+  assert.ok(moved.options.length >= 2 && moved.options[0] === moved.fit);
+  assert.equal(objectsOf(seen, CAM, { blocked: blockedAt([], true) }).objects[0].unconfirmed, true, "a box on free floor only");
+  const chair = objectsOf([sighting(box, pose, pose, "chair", 1)], CAM, { blocked: blockedAt([], true) }).objects[0];
+  assert.equal(chair.unconfirmed, true, "a chair without one occupied cell");
+});
+
+// M8: where the camera looked (snapshots with an ok detect run) and found nothing of the object.
+const look = (sequence: number, pose: SnapshotPoseLike) => ({ sequence, pose });
+
+test("misses: a solid thing moved nearer onto its cells isn't hidden by them", () => {
+  const pose = facing(0, 0, 2, 0), box: Thing = { x: 1.98, y: 0, side: 0.3 }, seen = [sighting(box, pose, pose, "box", 1)];
+  const [plain] = objectsOf(seen, CAM).objects, f = frontOf(plain);
+  const face: [number, number][] = [-2, -1, 0, 1].map(j => [Math.floor((f.x - 0.18) / 0.1), j]);  // its face, ~18 cm nearer: on the line before 0.2 m short
+  const [o] = objectsOf(seen, CAM, { blocked: blockedAt(face), looks: [look(2, facing(0.5, 0.05, 2, 0))] }).objects;
+  assert.ok(o.fit.along < -0.1, `${o.fit.along}`);
+  assert.equal(o.missed, 1);
+});
+
+test("misses: an object missed from 3 stands has 3, all since its last sighting", () => {
+  const chair: Thing = { x: 2, y: 0, side: 0.5 }, a = facing(0.5, 0, 2, 0);
+  const looks = [look(1, a), look(2, facing(0.6, 0.8, 2, 0)), look(3, facing(0.6, -0.8, 2, 0)), look(4, facing(1, 0.3, 2, 0))];
+  const [o] = objectsOf([sighting(chair, a, a, "chair", 1)], CAM, { looks }).objects;
+  assert.deepEqual([o.stands, o.missed, o.missedSince, o.lastSeen], [1, 3, 3, 1]);
+});
+
+test("misses: not from far, not behind a blocked cell, not looking away, not before the first box; one stand 5 times counts once; seen again resets 'since'", () => {
+  const chair: Thing = { x: 2, y: 0, side: 0.5 }, a = facing(0.5, 0, 2, 0), seen = [sighting(chair, a, a, "chair", 10)];
+  const count = (looks: ReturnType<typeof look>[], blocked?: ReturnType<typeof blockedAt>) => objectsOf(seen, CAM, { looks, blocked }).objects[0].missed;
+  assert.equal(count([look(11, facing(-1.5, 0, 2, 0))]), 0, "3.5 m away: too far");
+  assert.equal(count([look(11, facing(1.9, 0, 2, 0))]), 0, "under 0.4 m: too near");
+  assert.equal(count([look(11, facing(-0.55, 0, 2, 0))]), 1, "2.3 m: counts");
+  assert.equal(count([look(11, facing(-0.85, 0, 2, 0))]), 0, "2.6 m: too far");
+  const atPoint = blockedAt([[17, -1], [17, 0], [18, -1], [18, 0]]);  // round the chair's front point (~1.75, 0)
+  assert.equal(count([look(11, facing(0.8, 0.5, 2, 0))], atPoint), 1, "cells at the point itself don't hide it (0.2 m short)");
+  assert.equal(count([look(11, facing(0.8, 0.5, 2, 0, 40 * DEG))]), 0, "the point outside the view less 5°");
+  assert.equal(count([look(9, facing(0.8, 0.5, 2, 0))]), 0, "before its first box");
+  assert.equal(count([look(11, facing(0.8, 0.5, 2, 0))]), 1);
+  const wall = blockedAt([[13, 1], [13, 2], [13, 3], [14, 2]]);  // cells around (1.35, 0.25), between (0.8, 0.5) and the chair
+  assert.equal(count([look(11, facing(0.8, 0.5, 2, 0))], wall), 0, "behind a blocked cell");
+  const stand = [11, 12, 13, 14, 15].map(k => look(k, facing(0.8 + k * 0.005, 0.5, 2, 0, k * 0.5 * DEG)));
+  assert.equal(count(stand), 1, "one stand's 5 misses count once");
+  // Missed from two stands, then seen again: 2 missed, none since.
+  const b = facing(0.8, -0.6, 2, 0), again = objectsOf([...seen, sighting(chair, b, b, "chair", 20)], CAM,
+    { looks: [look(11, facing(0.8, 0.5, 2, 0)), look(12, facing(1.0, 0.9, 2, 0)), look(20, b)] }).objects[0];
+  assert.deepEqual([again.missed, again.missedSince, again.lastSeen], [2, 0, 20]);
+});
+
+test("misses: a box of that snapshot inside the object's gate is no miss, though it joined another object", () => {
+  const l: Thing = { x: 2, y: 0.15, side: 0.3 }, r: Thing = { x: 2, y: -0.15, side: 0.3 }, a = facing(0, 0, 2, 0), far = facing(-0.3, 0, 2, 0);
+  // At 21 one box between the two: it joins one of them, and lies in both gates.
+  const mid = sighting({ x: 2, y: 0.1, side: 0.3 }, far, far, "box", 21);
+  const out = objectsOf([sighting(l, a, a, "box", 20, 0), sighting(r, a, a, "box", 20, 1), mid], CAM, { looks: [look(20, a), look(21, far)] });
+  assert.equal(out.severalInGate, 1);
+  assert.deepEqual(out.objects.map(o => o.missed), [0, 0]);
+});
+
+// Step 1: boxes cleaned before linking (doc/OBJECT_PLACING_PLAN.md).
+test("narrow boxes (under 15 cm) never start an object: alone left out, beside a chair's boxes they join it", () => {
+  const leg: Thing = { x: 1.5, y: 0, side: 0.05 }, pose = facing(0, 0, 1.5, 0), other = facing(0.1, 0.6, 1.5, 0);
+  const alone = objectsOf([sighting(leg, pose, pose, "object", 1)], CAM);
+  assert.deepEqual([alone.objects.length, alone.leftOut.narrow], [0, 1]);
+  // The narrow box comes first; the chair's boxes later: it still joins (narrow boxes go second).
+  const chair: Thing = { x: 1.6, y: 0, side: 0.45 };
+  const joined = objectsOf([sighting(leg, pose, pose, "object", 1), sighting(chair, pose, pose, "chair", 2), sighting(chair, other, other, "chair", 3)], CAM);
+  assert.equal(joined.objects.length, 1);
+  assert.equal(joined.objects[0].sightings.length, 3);
+  assert.equal(joined.objects[0].label, "chair");
+  assert.equal(joined.leftOut.narrow, 0);
+});
+
+test("far boxes (over 2.5 m) never link", () => {
+  const pose = facing(0, 0, 3, 0), sofa: Thing = { x: 3.3, y: 0, side: 1 };
+  const out = objectsOf([sighting(sofa, pose, pose, "sofa", 1)], CAM);
+  assert.deepEqual([out.objects.length, out.leftOut.far], [0, 1]);
+});
+
+test("narrow boxes join without changing the object: a table and 3 leg boxes (2 from its own pictures) keep its point, size and label", () => {
+  const a = facing(0, 0, 1.6, 0), b = facing(0.1, 0.6, 1.6, 0), table: Thing = { x: 1.6, y: 0, side: 1.2 };
+  const tableOnly = [sighting(table, a, a, "table", 1, 0), sighting(table, b, b, "table", 2, 0)];
+  const legs = [sighting({ x: 1.1, y: 0.5, side: 0.05 }, a, a, "object", 1, 1), sighting({ x: 1.1, y: -0.5, side: 0.05 }, b, b, "object", 2, 1),
+                sighting({ x: 1.1, y: 0.5, side: 0.05 }, b, b, "object", 3, 0)];
+  const alone = objectsOf(tableOnly, CAM), withLegs = objectsOf([...tableOnly, ...legs], CAM);
+  assert.equal(withLegs.objects.length, 1);
+  assert.equal(withLegs.leftOut.narrow, 0, "legs in the table's own pictures are part of it, not left out");
+  const [t0, t1] = [alone.objects[0], withLegs.objects[0]];
+  assert.equal(t1.sightings.length, 5);
+  assert.deepEqual([t1.label, t1.width, t1.depth], [t0.label, t0.width, t0.depth]);
+  for (const k of ["cx", "cy", "angle"] as const) assert.ok(Math.abs(t1[k] - t0[k]) < 1e-9, `${k}: ${t1[k]} vs ${t0[k]}`);
+});
+
+test("a leg box from another side: joins when inside the table, leaves its place, turn and sure alone; one beside it doesn't join", () => {
+  const a = facing(0, 0, 1.6, 0), b = facing(0.1, 0.1, 1.6, 0), table: Thing = { x: 1.6, y: 0, side: 1.2 };
+  const tableOnly = [sighting(table, a, a, "table", 1, 0), sighting(table, b, b, "table", 2, 0)];
+  const [t0] = objectsOf(tableOnly, CAM).objects;
+  // Seen from the side (90° round) and from behind: legs inside the table's rectangle.
+  const side = facing(1.6, -1.4, 1.6, 0), behind = facing(3, 0, 1.6, 0);
+  for (const [cam, leg] of [[side, { x: 1.6, y: -0.3 }], [behind, { x: 1.9, y: 0.4 }], [behind, { x: 1.4, y: 0 }]] as const) {
+    const out = objectsOf([...tableOnly, sighting({ ...leg, side: 0.05 }, cam, cam, "object", 3, 0)], CAM);
+    assert.deepEqual([out.objects.length, out.leftOut.narrow, out.objects[0].sightings.length], [1, 0, 3], JSON.stringify(leg));
+    const t1 = out.objects[0];
+    assert.equal(t1.sure, t0.sure);
+    for (const k of ["cx", "cy", "angle", "width"] as const) assert.ok(Math.abs(t1[k] - t0[k]) < 1e-9, `${k}: ${t1[k]} vs ${t0[k]}`);
+  }
+  // A leg 60 cm beside the table, seen from the side: not the table's.
+  const beside = objectsOf([...tableOnly, sighting({ x: 1.6, y: -1.0, side: 0.05 }, behind, behind, "object", 3, 0)], CAM);
+  assert.equal(beside.leftOut.narrow, 1);
+});
+
+test("step 4a: two objects 20 cm apart are one open question; answered same, one object with the label the model saw; answered not, two", () => {
+  const pose = facing(0, 0, 2, 0.3), a: Thing = { x: 2, y: 0, side: 0.4 }, b: Thing = { x: 2, y: 0.6, side: 0.4 };
+  const seen = [sighting(a, pose, pose, "box", 1, 0), sighting(b, pose, pose, "cabinet", 1, 1)];
+  const open = objectsOf(seen, CAM);
+  assert.equal(open.objects.length, 2);
+  assert.equal(open.questions.length, 1);
+  const [q] = open.questions;
+  assert.equal(q.key, sameKey(["1:0"], ["1:1"]));
+  assert.deepEqual(q.sides.map(s => [s.label, s.views.map(v => `${v.sequence}:${v.n}`)]), [["box", ["1:0"]], ["cabinet", ["1:1"]]]);
+  assert.ok(Math.abs(q.apart - 0.6) < 0.1, `${q.apart}`);
+  assert.ok(open.objects.every(o => o.unasked));
+  const same = objectsOf(seen, CAM, { same: new Map([[q.key, { same: true, labels: ["cabinet", "cabinet"] as const }]]) });
+  assert.deepEqual([same.objects.length, same.objects[0].label, same.objects[0].sightings.length, same.questions.length, same.objects[0].unasked],
+                   [1, "cabinet", 2, 0, false]);
+  const apart = objectsOf(seen, CAM, { same: new Map([[q.key, { same: false, labels: ["box", "sofa"] as const }]]) });
+  assert.deepEqual(apart.objects.map(o => o.label), ["box", "sofa"], "not the same: each side's label as the model saw it");
+  assert.equal(apart.questions.length, 0);
+  // A new sighting of one side: the answer still holds (its sides are still within the objects).
+  const later = [...seen, sighting(a, facing(0.05, 0, 2, 0.3), facing(0.05, 0, 2, 0.3), "box", 2, 0)];
+  assert.equal(objectsOf(later, CAM, { same: new Map([[q.key, { same: false, labels: [null, null] as const }]]) }).questions.length, 0);
+  assert.equal(objectsOf(later, CAM, { same: new Map([[q.key, { same: true, labels: [null, null] as const }]]) }).objects.length, 1);
+});
+
+test("step 4a: answers chain: A same as B and A same as C make one object, with no new question", () => {
+  const pose = facing(0, 0, 2, 0.3), things: Thing[] = [{ x: 2, y: -0.5, side: 0.4 }, { x: 2, y: 0, side: 0.4 }, { x: 2, y: 0.5, side: 0.4 }];
+  const seen = things.map((t, n) => sighting(t, pose, pose, "box", 1, n));
+  const yes: SameAnswer = { same: true, labels: [null, null] };
+  const out = objectsOf(seen, CAM, { same: new Map([[sameKey(["1:1"], ["1:0"]), yes], [sameKey(["1:1"], ["1:2"]), yes]]) });
+  assert.deepEqual([out.objects.length, out.objects[0].sightings.length, out.questions.length], [1, 3, 0]);
 });

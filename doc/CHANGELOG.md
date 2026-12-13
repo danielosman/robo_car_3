@@ -5,6 +5,337 @@ dropped, and how things were fixed. Only history: how things are now is in
 [ARCHITECTURE.md](ARCHITECTURE.md), what is left in [TODO.md](TODO.md). Links in
 older entries point to the plans of their day, now in [archive/](archive/).
 
+## 13 Dec 2026: objects, steps 3a and 4a: the model's answers stored; same object or not
+
+- **Built:**
+  - A table `object_answers` (store.ts): kind, key, the answer as JSON by meaning, the
+    reasons and note, model, prompt version, seconds, transcript, time. `db.ts`
+    `saveAnswer`, `sameAnswersOf`.
+  - `link.ts` `joinBySame`: joins the objects the model called the same and gives each
+    object the label the model saw. A pair within 50 cm with no answer is a question
+    (`Linked.questions`, the object `unasked`).
+  - `same.ts` and `same_prompt.md`: each side's two views zoomed in (`crop.ts`, in TS,
+    no Python), the tool `decide`.
+  - `robot objects_ask [n]`: asks, stores, works the objects out again, until nothing is
+    open.
+  - The read never calls the model.
+- **On the test data** (snapshot 195; 11 questions, ~5 s each, none failed; the answers in
+  `ask_195.jsonl`, the objects in `objects_step4a.json`; a page step 0.14 s):
+
+  | | step 2 | after the answers |
+  |---|---|---|
+  | objects | 20 | 14 |
+  | the L sofa | 3 rectangles | 1 object (150 × 100) |
+  | the plant pot | 2 objects | 1 (but 100 % free floor) |
+  | the dining group | 3 "tables" and an "object" | 1 table (36 snapshots) |
+  | the cardboard box | box 2 and its copy | the same: the copy now "cabinet" |
+
+  - Right: the sofa's 3 rectangles and the plant's 2 objects were each called one thing.
+    Cabinet 32/47 joined.
+  - Wrong: the dining group became **one** table. The truth is a table and 4 chairs. The
+    model saw "legs and underside of the same table structure" in each pair, and no box
+    at 195 is a chair: detect never said chair there. Joining can't make 4 chairs from
+    boxes that are all "table".
+  - The office chair (old "cabinet" 4) is now "table" (the model: "a table with legs and
+    wheels").
+- **Review** (fresh reviewer): nothing blocked. Fixed:
+  - An answer was keyed by every sighting of both objects, so one more box undid a join
+    and asked again. Now an answer holds while each of its sides' sightings belong to
+    one object; it keeps holding after new boxes and joins, and chained answers (A~B,
+    A~C) join all three. New questions are keyed by wide boxes only.
+  - `objects_ask` stops when the model server fails (it went on up to 100 times).
+  - Label ties: settled by the boxes' own vote; answers read in a fixed order.
+  - The model may only name labels code places (not person, animal, door, doorway).
+  - Tests: the answer holds after a new sighting; a chain of three.
+
+## 13 Dec 2026: objects, step 2: options from code, scored by the ToF
+
+- **Built:** `objects/fit.ts` `fitOf` (replaces M7's `snapOf`, for every label): options
+  for each object's rectangle (turns 0, 30, 45, 60, 90, 120, 135, 150° and along long
+  walls; ±20 cm along, ±10 cm across the view in 5 cm steps; for a box cut at the top
+  and nearer than 1.5 m also its bottom edge as the back), each scored by the cell map at
+  the snapshot. `maps/cell_map.ts` `blockedIn` gained `free`; `db.ts` passes the outline
+  map's walls of the band above L2 (the room's; a wall 1 m or longer also gives its
+  direction). `robot objects`:
+  `fit`, `cells`, `unconfirmed`; the page draws an unconfirmed one unfilled with "?".
+- **Tuned on the data** (each a choice the plan didn't fix):
+  - Free cells count wherever the rectangle lies; occupied cells only in the object's
+    wedges. First both only in the wedges: options drifted out of the wedge, where free
+    floor didn't count.
+  - A free cell weighs 0.1 of an occupied one: at 1, half a table with 2 legs beat the
+    whole table with 4.
+  - An option replaces the camera's only with 2 or more occupied cells more: else boxes
+    moved off free floor into the unknown, or sofas turned 60° to touch 2 stray cells.
+  - A turn other than the camera's (0°) or along a long wall costs 1 cell; walls under
+    1 m don't give turns (the outline map tags many short edges as walls).
+- **On the test data** (snapshot 195, `objects_step2.json`; a page step 0.14 s):
+
+  | | step 1 | step 2 |
+  |---|---|---|
+  | solid things, mean free floor (`free.ts`) | 56 % | 46 % |
+  | solid things over 40 % free | 10 of 14 | 6 |
+  | moved or turned | – | 18 of 20 |
+  | unconfirmed | – | 2 |
+
+  Over 40 % still: the box's copy (12, unconfirmed: step 4a), the two plant objects
+  (15 unconfirmed, 18: one plant, step 4a), the L sofa's first rectangle (13: step 5), the cardboard box (2, 25 cm: 10 cm cells are coarse for it),
+  cabinet 4 (49 %). Object 1 (the dining table, which the robot is under at 195) didn't
+  take the "back" reading: its front-edge reading 20 cm further covers more legs.
+- **Review** (fresh reviewer): nothing blocked; ~5 ms an object at worst. Fixed: walls
+  were summed across the three bands by number (each band numbers its own) and L1/L2
+  "walls" are often furniture faces, so a cabinet could lose its own front cells: now only
+  the band above L2's walls. The options for the model always hold the camera's rectangle
+  and only those within 2 of the best. The "back" reading only for things one can be
+  under (not solid). The turn test checks the front edge's angle itself. Open: the model
+  may pick an option the "2 more cells" rule passed by (the plan lets it judge).
+
+## 13 Dec 2026: objects, step 6a: a cell's history
+
+- **Built:** `picoA/app/cell_map.c` calls `cell_map_seen(layer, cx, cy, verdict, frame)`
+  for each cell a frame judges with q ≥ 0.3 (`ERASE_Q`), only when built with
+  `-DCELL_MAP_SEEN`: the PC's helper only; the robot's build is unchanged (`frame_q`
+  now computes the frame's q in one place). The helper keeps per column the last frame
+  (the sensor's number) L1 and L2 were seen free and occupied, for ±12.8 m round the
+  start, cleared with the map; request 'S'. `maps/cell_map.ts`: the view carries it,
+  `seenIn(view)(x, y)` gives `{ lastFree (L1), lastOccupied (L1 or L2) }`. Tests: a wall
+  seen, then seen through (free later); a weak reading at 2.5 m doesn't count (fails
+  without the q check). Not built: `blockedIn`'s free part (step 2 needs it, it comes
+  there); how often a cell flips (only the last of each is kept).
+- **On the test data** (snapshot 195, frame 14668; objects of step 1; cells: those under
+  each rectangle; "free later": occupied cells seen free after they were last seen
+  occupied; "ago": in frames):
+
+  | id | label | cells | occupied | free later | never seen | last seen well, ago | last sighting, ago |
+  |---|---|---|---|---|---|---|---|
+  | 1 | table | 50 | 44 | 37 | 0 | 38 | 0 |
+  | 2 | box | 15 | 15 | 13 | 0 | 38 | 93 |
+  | 3 | shelf | 40 | 37 | 18 | 0 | 3623 | 3718 |
+  | 4 | cabinet | 36 | 29 | 17 | 0 | 630 | 745 |
+  | 9 | cabinet | 43 | 38 | 32 | 0 | 7889 | 8543 |
+  | 12 | box (the copy) | 25 | 1 | 1 | 0 | 0 | 3957 |
+  | 13 | sofa | 178 | 76 | 41 | 24 | 3737 | 3791 |
+  | 15 | plant | 25 | 5 | 5 | 0 | 3732 | 3755 |
+  | 18 | plant | 16 | 1 | 1 | 4 | 4684 | 3755 |
+  | 19 | object | 16 | 16 | 10 | 0 | 218 | 236 |
+
+- **What it says:** real things' cells are often seen free after being seen occupied
+  (legs, edges, the pose's error moving a cell's verdict): under cabinet 9, 32 of 38.
+  Both plant objects have every occupied cell seen free later: the plan's removal rule
+  ("all occupied cells later seen free") would remove the plant pot. Most objects' cells
+  were last judged long before 195 (the ToF looks at a place only while the robot is
+  near). A page step stays 0.12 s (the history adds ~20 kB to the view).
+- **Review** (fresh reviewer): nothing blocked. `lastFree` (L1) and `lastOccupied` (L1
+  or L2) compared different layers: an overhang (L2 occupied over free L1) looked
+  "seen free later". Fixed: `cleared`, true only when each layer seen occupied was seen
+  free after in that same layer; a test with hand-made answers. The `Seen` comment says
+  the frame numbers are the sensor's (a snapshot's is `snapshots.tof_frame_no`, not its
+  message number). The "free later" counts above are by L1 only: step 6b counts again
+  with `cleared`.
+
+## 13 Dec 2026: objects, step 1: clean boxes before linking
+
+- **Built** (`objects/link.ts` `objectsOf`): a box over 2.5 m away never links (`left_out.far`);
+  a box under 15 cm never starts an object: after the wider boxes, it joins the object
+  whose rectangle holds its floor point (`partOf`; also from that object's own picture),
+  else is left out (`left_out.narrow`). A narrow box counts in sightings, stands and
+  misses, not in the point, size or label. Far boxes no longer count as seeing anything
+  for misses. `robot objects` says `left_out`.
+- **Not built, moved to step 2:** "a top-cut box near: its bottom edge is the back". The
+  data has ~75 top-cut boxes within 1.5 m; ~30 are cabinets and shelves seen near, where
+  that edge is the front. The box at 194-195 (the table seen from under it, object 30)
+  now joins the dining table anyway.
+- **Review** (fresh reviewer): narrow boxes joined like wide ones, so 3 leg boxes turned
+  a 1.2 m table into a 6 cm "object" at another point; and legs from the table's own
+  picture were turned away by the one-picture rule and counted as left out. Fixed (the
+  `narrow` flag, `partOf`), with a test that fails without the fix. Also: the empty
+  result has one owner (`NOTHING_LINKED`), the help says far is 2.5-5 m. A second
+  review: a leg box from a new stand still turned the table 82° and made it sure (the
+  view and stands took every box), and `partOf`'s circle sat on the wrong side when the
+  leg was seen from behind. Fixed: one owner of the rectangle (`shapeOf`, wide boxes
+  only); a leg joins when its ray passes through that rectangle grown 10 cm; tests for
+  legs seen from the side and from behind, and one 60 cm beside.
+- **On the test data** (snapshot 195, `objects_step1.json`; a page step 0.12 s):
+
+  | | M8 | step 1 |
+  |---|---|---|
+  | objects | 33 | 20 |
+  | sure | 25 | 16 |
+  | under 15 cm | 8 | 0 |
+  | boxes in several gates | 128 | 31 |
+  | left out: far / narrow | – | 65 / 14 |
+
+  Object 30 (100 % free floor) is gone. Still wrong: the copy of the cardboard box
+  (object 12, 100 % free, from 96, 105, 131); the dining group is 3 "tables" (1,
+  10, 16) and an "object" (11); the plant pot is 2 objects (15, 18); 3 sofa rectangles.
+
+## 13 Dec 2026: Daniel's look after M8 (doc/OBJECT_PLACING_PLAN.md)
+
+- **Misses dropped as a way to remove objects:** "missed" meant the camera looked at the
+  spot and detect drew no box there; detect fails too often for that (185-186: the
+  plant is there, dark against the window). Remove by the ToF instead: all cells under
+  the rectangle free, and all seen recently and well (thin chair legs are easy to miss).
+- **Never place a rectangle on free floor:** the "shelf" at 195 is the dining table the
+  robot stands under, put 1.15 m out on open floor.
+- **Same object or not:** partial views from several places are one object; the model
+  decides from several views. Which labels may overlap (a chair under a table, never a
+  sofa in a sofa): asked too.
+- **Fit to the ToF:** move or turn a rectangle only if it covers the occupied cells
+  better (no big move onto 2 cells); turn it to fit them (a known algorithm).
+- **Shapes:** the L-shaped sofa as two rectangles side by side; when growing one would
+  take in mostly free cells, start a second; the model picks among a few layouts.
+- **Questions:** does the map know how fresh a cell is (no: it keeps each cell's best
+  measurement only; the PC could work out each cell's history from the stored frames);
+  why the middle table is ~11 rectangles (chairs called table, a box per leg, thin
+  things kept apart by the gate since M6, placed from under the table onto free floor).
+- **Result:** the plan's "The problems now" and "Next steps", for his yes.
+- **Review of them** (a fresh reviewer, reading the code and the data): object 30 is also
+  a wrong link (a far box at 131 through the wide gate) and its box is cut at the top,
+  so its far legs became its front; 8 of 33 objects are 5-12 cm "object" slivers that M5
+  calls `ok`; every table is widened to 60 × 60; chairs' legs are often not blocked
+  cells, so "occupied cells needed" would hide chairs; a cell also changes after 3 good
+  frames, and the tiles keep no confidence. The minimum-area rectangle is the wrong fit
+  (it ignores free cells and the label's size): a grid search with a score instead. Added
+  N0 (three code rules first), N2's "confirmed" merged into the fit, N5 deferred, the
+  overlap rule a fixed table, not the model.
+- **Daniel on that:** no fixed rules about what may overlap (the model decides such
+  things case by case); no "deferred until obstacles" (objects aren't obstacles until he
+  is sure of their places); his idea: code offers a few turns of a rectangle that fit
+  the box (0°, 45°), the model picks the one it sees. The truth: one table with 4
+  chairs under it, two on each side. The next steps rewritten as 1-6 around "code
+  offers, the model picks", with a goal at snapshot 195.
+- **The questions to the model** listed (input, output, when) and put in the plan.
+- **The whole plan reviewed** (a fresh reviewer): the model's answers had no place to
+  live (objects are worked out on read, so the read can't ask the model): a table
+  `object_answers` and `robot objects_ask` added (step 3a). Old sections (storage of
+  objects, the worker, the old steps, the fuse, detect misses as removal) contradicted
+  Daniel's decisions: the plan rewritten, the old one kept in
+  `archive/OBJECT_PLACING_PLAN_13dec_before_n.md`. Numbers added (15 cm, 2.5 m, top-cut
+  under 1 m, the fit's turns and shifts, 80 % free), the label vote added to "same
+  object", steps 3 and 6 split, the order 1, 6a, 2, 3a, 4a, 3b, 4b, 5, 6b; a page step
+  stays under 0.5 s.
+
+## 13 Dec 2026: M5-M8, fixes from M4 (doc/OBJECT_PLACING_PLAN.md)
+
+Checked on the test data (boot `5f73eb67`, a copy of `pc/robot/recordings/object_mvp_13dec/`
+on a test server); each step's `robot objects 195` saved there as `objects_<step>.json`.
+
+- **M8, misses counted and shown:** `link.ts` `missesOf`: per object, the stands whose
+  camera, in a later snapshot detect ran on (ok), saw its unmoved point (in view less 5°
+  each side, 0.4-2.5 m, no blocked cell on the line of sight by the cell map at n) and had
+  no box in its gate. `db.ts` `looksUpTo` gives those snapshots (with or without boxes).
+  `robot objects`: `missed`, `missed_since_seen`, `last_seen`; the page: "missed 3×"
+  beside an object missed from 2 or more stands. Nothing removed. A page step 0.12-0.14 s.
+  - **On the data** (`objects_m8.json`, objects as at M7):
+
+    | object | seen stands | missed | since last seen | last seen |
+    |---|---|---|---|---|
+    | 31 object, maybe (one box, 137) | 1 | 3 | 3 | 137 |
+    | 29 object, maybe (one box, 123) | 1 | 1 | 1 | 123 |
+    | 32 object, maybe (one box, 148) | 1 | 1 | 1 | 148 |
+    | 16 cabinet | 2 | 4 | 0 | 173 |
+    | 9 shelf | 12 | 2 | 0 | 107 |
+    | 10 table | 12 | 2 | 0 | 171 |
+    | 28 object | 13 | 2 | 0 | 190 |
+    | 2 sofa, 11 box, 15 table, 19 object | 4-13 | 1 | 0 | |
+    | the other 21 (the office chair, cabinet 8, among them) | 1-15 | 0 | 0 | |
+
+  - **Why so few** (the plan's rough count said 4-6 per real object): of the later views
+    of each object, 4215 had it out of view, 127 too far, 1 too near, 50 hidden by a
+    blocked cell, 48 had another box in its (wide) gate, 16 were misses. The office chair
+    had no clean miss: 6 views had another box in its gate.
+  - **Missed views looked at:** 96, the cardboard box's second copy: the box was found,
+    but joined the first copy (a right miss of a duplicate). 77, a table 1.7 m away: a
+    nearer table's legs fill the picture; the ToF doesn't mark thin legs as blocked. 29
+    and 30, the shelf at 0.40 m: the camera sees only part of it, detect finds nothing.
+  - **Review:** fixed: a solid object moved nearer by M7 was hidden by its own ToF cells
+    on the line of sight, so it could never be missed (the line now ends 0.2 m short of
+    its moved front; cabinet 16 went from 0 to 4 missed stands); tests for the 0.4 and
+    2.5 m edges and for cells at the point itself; a test that a later ok run with no box
+    is a miss and a failed run isn't (db.test.ts). Left as they are: a stand can be both
+    seen and missed (a flaky stand); only placed boxes stop a miss (a person boxed in
+    front of a chair still counts as a miss of the chair).
+- **M7, solid things sit on the ToF's hits:** `link.ts` `snapOf`: a box, cabinet, shelf,
+  sofa or plant moves along its mean view onto the PC's cell map at the snapshot (blocked
+  and overhang cells across its width, within 20 cm of its front edge; with 2 or more,
+  the median of those within 10 cm of the nearest). The gate keeps the unmoved point.
+  `maps/cell_map.ts` `blockedIn` reads the map's window and tiles; `objectsAt` and
+  `pageObjects` take the cell maps. `robot objects` gives `tof` per solid object.
+  - **On the data** (`objects_m7.json`; linking unchanged, 33 objects):
+
+    | object | move | free floor (M6 → M7) | why it stays high |
+    |---|---|---|---|
+    | box 11 (cardboard) | 16 cm nearer | 75 → 45 % | the rest is off sideways |
+    | box 3 (cardboard) | 1 cm nearer | 76 → 76 % | off sideways ~10-15 cm; the snap never moves sideways |
+    | cabinet 16 | 15 cm nearer | 33 → 40 % | |
+    | cabinet 6 | 4 cm further | 56 → 58 % | |
+    | cabinet 8 | 0 | 87 → 87 % | it is the office chair called cabinet: sits on its base |
+    | cabinet 24, 33 | 3 nearer, 4 further | 25 → 27 %, 15 → 14 % | |
+    | shelf 9 | none | 94 % | no cell within 20 cm (as the plan said) |
+    | shelf 25 | 2 cm nearer | 90 → 88 % | |
+    | shelf 30 | none | 100 % | over open floor at 131, 194-195: likely false |
+    | plant 27 (the pot) | 8 cm nearer | 62 → 66 % | 75 cm wide (the leaves); the pot is ~30 cm at one side |
+    | sofa 2 | 18 cm nearer | 21 → 33 % | moved onto 2+ cells at one end |
+    | sofa 4 | 4 cm nearer | 62 → 62 % | |
+
+    Under 40 %: box 11 nearly, cabinets 16, 24, 33. No object pulled onto a wall (the
+    big moves are all nearer the cameras; looked at on the page). The front edge lands
+    on a cell's centre, so up to ~5 cm behind the ToF's hit.
+  - **Review:** no bug; every high number above follows the rule. Fixed: the cell size
+    was known in both `link.ts` and `cell_map.ts` (now `blockedIn` gives the blocked
+    cells' centres near a point); a test that cells behind push a box further; "moved 0
+    cm" without "nearer". Open for Daniel: 2 cells at one end are enough to move a 150
+    cm sofa.
+- **M6, depth from what was seen:** `link.ts` `sizeOf`: the rectangle's width (the boxes'
+  median, at least the label's smallest) and a depth as large, within the label's depth
+  range; the gate uses the same depth. `labels.ts` `DEPTH_M` and `place.ts`'s one-box
+  rectangle (`kind`, `depth`, `corners`) gone: `place()` gives the front edge (its middle
+  as `cx`, `cy`).
+  - **On the data** (`objects_m6.json`, `free.ts 195`): the cardboard box's two objects
+    20 × 45 → 25 × 25 cm and 21 × 45 → 17 × 17 cm; free floor under them 846 → 475 cm²
+    and 690 → 217 cm² (in % 94 → 76 and 73 → 76: the smaller rectangle sits as far
+    off the ToF's hits as before: M7's job). Thin "objects" 5-7 × 53 → 5-6 cm square.
+    Free floor under all rectangles 6.14 → 5.68 m². **Objects 30 → 33:** the gate's
+    depth term is now small for thin things, so a few split: the 7 × 53 cm "object"
+    (legs joined by a depth that wasn't there) into three; a table's leg boxes at 78
+    (5-9 cm) apart from the table; a cabinet's boxes at 178-179, cut at the picture's
+    side (14 and 30 cm wide: only "at least"), into their own object; the table at
+    131-195 now a shelf of its own. Still two cardboard boxes.
+  - **Review:** no bug; the splits follow the plan's rule. Fixed: a test that the gate
+    uses the new depth (a thin thing 55 cm further is new, a 60 cm one joins); a line in
+    the vlm_lab README (its `cx`, `cy` changed meaning). Left for Daniel: boxes cut at
+    the side count in the median width, so they shrink the depth and the gate (the
+    cabinet at 178-179).
+- **M5, the box's size, shown:** `place.ts` `place()` gives each box its `size`: its width
+  against its label's (`too_small` under half the smallest, `too_big` over twice the
+  largest, `unknown` when not on the floor or cut at a side). In `robot detect`,
+  `robot objects` (`width` in cm and `size` per box) and on the page (the width after the
+  label; grey when too small or too big). Nothing left out.
+  - **On the data:** 174's doorway 21 cm and 191's 20 cm: both `too_small`, grey on the
+    page. Objects unchanged from M4 (`objects_m5.json` = `objects_195.json`).
+    All 298 boxes:
+
+    | label | ok | too_small | too_big | unknown |
+    |---|---|---|---|---|
+    | box | 11 | 0 | 0 | 5 |
+    | cabinet | 26 | 3 | 0 | 17 |
+    | chair | 6 | 4 | 0 | 5 |
+    | door | 13 | 2 | 1 | 5 |
+    | doorway | 6 | 18 | 1 | 5 |
+    | object | 40 | 1 | 0 | 14 |
+    | person | 0 | 2 | 0 | 0 |
+    | plant | 12 | 0 | 0 | 5 |
+    | shelf | 15 | 0 | 0 | 7 |
+    | sofa | 4 | 2 | 0 | 19 |
+    | table | 13 | 19 | 0 | 17 |
+    | all | 146 | 51 | 2 | 99 |
+
+    Most `too_small` are table legs (19) and doorways (18 of 30: most "doorways" are
+    false or partial). `too_big`: a 209 cm door (52), a 185 cm doorway (96).
+  - **Review:** no design finding. Fixed: the words said "at least" also for a box cut
+    at the bottom (there the width is at most); no test checked that `width` and
+    `size` reach the page (db.test.ts now does); a help line too long. The page's
+    label text is now kept inside the picture (it ran off the right edge).
+
 ## 13 Dec 2026: M4, Daniel's look at the objects (doc/OBJECT_PLACING_PLAN.md)
 
 - **Daniel on the test page:** good for an MVP. Wrong: several rectangles for the dining

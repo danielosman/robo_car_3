@@ -347,8 +347,10 @@ model server on :8080 (llama.cpp's router with `gemma-4-31b`, or `MODEL` in
 `pc/robot/.env`), `npm start` in `pc/robot/`, the page open; `./robot` in `pc/robot/`, on
 the newest boot). Paste the terminal:
 1. `robot detect 31`: after ~15 s (longer the first time: the model loads)
-   `"result": "ok"` and the boxes: label, `floor` `floor` and a `distance` each; far
-   ones maybe `too_far`. Gemma gets the picture enlarged 4.8× (768 × 576). The page's
+   `"result": "ok"` and the boxes: label, `floor` `floor`, a `distance` and a `width`
+   (cm) each; far ones maybe `too_far`. `size`: `too_small` or `too_big` when the
+   width can't be its label's (a 20 cm doorway), else `ok`; `unknown` when cut at
+   the picture's side or bottom. Gemma gets the picture enlarged 4.8× (768 × 576). The page's
    log says `detect 31: N objects`.
 2. `robot detect_all`: detect without thinking on every snapshot of the newest boot
    that has none yet, one line each (~8 s a snapshot: 195 take ~25 min), then
@@ -357,12 +359,25 @@ the newest boot). Paste the terminal:
    runs only those.
 3. `robot objects 31`: snapshot 31's run and boxes, then the boot's objects up to it:
    one per real thing, worked out from all the boxes (each joins the object it fits),
-   with its centre, size, `sure` or `maybe`, and its snapshots; `labels` counts them.
+   with its centre, size, `sure` or `maybe`, and its snapshots; `fit` (how its rectangle
+   was fitted to the ToF's cells: `the camera's`, or `12 cm nearer, 5 cm left, turned
+   45°`), `cells` (the occupied and free cells it covers), `unconfirmed` (mostly free
+   floor to the ToF: drawn unfilled with "?" on the page);
+   `missed` (the places whose camera saw its spot clearly and detect found nothing
+   there), `missed_since_seen` and `last_seen`; `labels` counts them; `left_out`
+   the boxes that made no object: `far` (over 2.5 m away) and `narrow` (under 15 cm,
+   a leg, not within an object: a narrow box never starts one); `unasked` on an
+   object with a "same object?" question not answered yet.
    The first read of a boot takes ~40 s (its outline map is built).
+   `robot objects_ask 31` asks the model those questions (two objects placed within
+   50 cm: the same real thing or not, and what each is), one line each, and stores the
+   answers: from then on `robot objects` and the page join what it called the same and
+   use the labels it saw. They never ask the model themselves. ~10 s a question.
 4. Open http://127.0.0.1:8081/?snapshot=31: the boxes on the camera picture (the
-   bottom edge thicker, label, confidence and distance on top); on the map one
+   bottom edge thicker, label, width, confidence and distance on top; grey when
+   `size` is `too_small` or `too_big`); on the map one
    rectangle per object in its label's colour, dashed if `maybe`, brighter if seen in
-   this snapshot; the camera's view as a dotted triangle. "objects" hides them. Step
+   this snapshot, "missed 3×" beside one missed from 2 or more places; the camera's view as a dotted triangle. "objects" hides them. Step
    through the snapshots: an object stays in one place.
 5. `robot detect 31 --no-thinking`: it replaces the first run (`robot objects 31`
    says `"thinking": false` in its `run`). `robot objects 31 --transcript`: the

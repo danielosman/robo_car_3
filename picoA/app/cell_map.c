@@ -136,13 +136,16 @@ static void walk_ray(const float o[3], const float d[3], float length_m, ray_end
     }
 }
 
+// How sure a frame is of a cell (0-1): its hits against its passes. `full`: the agreement
+// that gives full confidence (one reading in L1 and L2, 9 rays in the ground layer).
+static float frame_q(float h, float p, float full) { return fabsf(h - p) / fmaxf(h + p, full); }
+
 // One frame's verdict on a cell, against what it keeps (doc/ARCHITECTURE.md, the map).
-// `full`: the agreement that gives full confidence (one reading in L1 and L2, 9 rays
-// in the ground layer).
+
 static void decide_cell(uint8_t *cell, float h, float p, float full) {
     if (h == p) return;
     int verdict = h > p ? CELL_STATE_OCCUPIED : CELL_STATE_FREE;
-    float q = fabsf(h - p) / fmaxf(h + p, full);
+    float q = frame_q(h, p, full);
     int qc = (int)(q * 15 + 0.5f);
     uint8_t c = *cell;
     if (C_STATE(c) == CELL_STATE_UNKNOWN || (float)C_CONF(c) / 15 < q) *cell = C_PACK(verdict, 0, qc);
@@ -252,8 +255,13 @@ void cell_map_add(const posed_frame_t *f) {
         for (int ix = 0; ix < GRID; ix++)
             for (int iy = 0; iy < GRID; iy++)
                 if (hit_w[l][ix][iy] || pass_w[l][ix][iy]) {
-                    decide_cell(&grid[l][ix][iy], (float)hit_w[l][ix][iy] / WEIGHT_ONE,
-                                (float)pass_w[l][ix][iy] / WEIGHT_ONE, l == 0 ? FULL_FLOOR_RAYS : 1.0f);
+                    float h = (float)hit_w[l][ix][iy] / WEIGHT_ONE, p = (float)pass_w[l][ix][iy] / WEIGHT_ONE;
+                    float full = l == 0 ? FULL_FLOOR_RAYS : 1.0f;
+                    decide_cell(&grid[l][ix][iy], h, p, full);
+#ifdef CELL_MAP_SEEN
+                    if (h != p && frame_q(h, p, full) >= ERASE_Q)
+                        cell_map_seen(l, ix + origin_x, iy + origin_y, h > p ? CELL_STATE_OCCUPIED : CELL_STATE_FREE, f->frame.number);
+#endif
                     // A cell keeps the highest point a detection found in it, also while
                     // still free (doubted): rays passing over it don't count. A pass at or
                     // below it that found nothing forgets it, unless the cell stays occupied.

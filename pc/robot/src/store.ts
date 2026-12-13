@@ -115,6 +115,12 @@ CREATE TABLE IF NOT EXISTS detect_runs (  -- one per snapshot detected: how the 
 CREATE TABLE IF NOT EXISTS detections (  -- the boxes y first on 0-1000, whatever the model gave (objects/labels.ts)
   snapshot_id VARCHAR, n INTEGER, label VARCHAR, ymin INTEGER, xmin INTEGER, ymax INTEGER, xmax INTEGER,
   confidence INTEGER);  -- 0-100 %, the model's own
+CREATE TABLE IF NOT EXISTS object_answers (  -- the model's answers about objects (doc/OBJECT_PLACING_PLAN.md, step 3a): never asked again on read
+  boot_id VARCHAR, kind VARCHAR,  -- kind: same (step 4a: objects/same.ts)
+  key VARCHAR,                    -- what was asked: link.ts sameKey (the two sides' sightings, snapshot:n)
+  answer VARCHAR,                 -- JSON, by meaning (link.ts SameAnswer: same, the labels seen)
+  reasons VARCHAR, note VARCHAR,  -- the model's reasons (JSON list) and note
+  model VARCHAR, prompt_version INTEGER, seconds DOUBLE, transcript VARCHAR, asked_at TIMESTAMP);
 DROP TABLE IF EXISTS map_objects;        -- until 13 Dec: one shape per box; objects are now worked out on read (objects/link.ts)
 DROP TABLE IF EXISTS object_detections;
 CREATE TABLE IF NOT EXISTS walls (  -- the outline maps' walls (maps/outline/walls.ts), as robot walls last built them; m and rad, map frame

@@ -1,10 +1,10 @@
 // Tests for place.ts and labels.ts' check: a box's bottom edge on the floor, through the
-// camera as common/mounting.json has it; the shape behind it in the map frame; the
+// camera as common/mounting.json has it; its front edge in the map frame; the
 // prompts say the camera's height. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cameraGeometry, corners, floorPoint, place } from "./place.ts";
+import { cameraGeometry, floorPoint, place } from "./place.ts";
 import { checkReport } from "./labels.ts";
 import { loadMounting, type Mounting } from "../mounting.ts";
 
@@ -17,25 +17,20 @@ const near = (a: number | null, b: number, eps = 1e-3) => assert.ok(a !== null &
 const rowAt = (d: number) => (CAM.height / 2 + CAM.focalPx * CAM.z / d) / CAM.height * 1000;
 const origin = { x: 0, y: 0, yaw: 0, pitch: 0 };
 
-test("a box's bottom edge 1 m ahead: front edge, width, the shape behind it", () => {
+test("a box's bottom edge 1 m ahead: the front edge's middle, width and direction", () => {
   const p = place({ label: "chair", bbox: [300, 400, rowAt(1), 600] }, origin, CAM);
   assert.equal(p.floor, "floor");
-  assert.equal(p.kind, "rect");
   near(p.distanceM, 1);
   near(p.width, 32 / CAM.focalPx);     // 32 px at 1 m
   near(p.angle, -Math.PI / 2);         // from its left end to its right end: towards -y
-  near(p.cx, CAM.x + 1 + 0.25);        // half a chair's 50 cm behind the front edge
+  near(p.cx, CAM.x + 1);               // the front edge's middle
   near(p.cy, CAM.y);
-  const c = corners(p);
-  assert.equal(c.length, 4);
-  near(Math.min(...c.map(([x]) => x)), CAM.x + 1);
-  near(Math.max(...c.map(([x]) => x)), CAM.x + 1.5);
 });
 
 test("in the map frame: the robot's pose turns and moves it", () => {
   const p = place({ label: "chair", bbox: [300, 400, rowAt(1), 600] }, { x: 1, y: 2, yaw: Math.PI / 2, pitch: 0 }, CAM);
   near(p.cx, 1 - CAM.y);
-  near(p.cy, 2 + CAM.x + 1.25);
+  near(p.cy, 2 + CAM.x + 1);
   near(p.angle, 0);
 });
 
@@ -48,7 +43,7 @@ test("off to the side: the bearing from the column", () => {
 
 test("not on the floor: at or above the horizon, too far; cut off at the bottom", () => {
   assert.equal(place({ label: "sofa", bbox: [100, 0, 500, 1000] }, origin, CAM).floor, "above_horizon");
-  assert.equal(place({ label: "sofa", bbox: [100, 0, 480, 1000] }, origin, CAM).kind, null);
+  assert.equal(place({ label: "sofa", bbox: [100, 0, 480, 1000] }, origin, CAM).cx, null);
   assert.equal(place({ label: "table", bbox: [300, 400, rowAt(6), 600] }, origin, CAM).floor, "too_far");
   const cut = place({ label: "chair", bbox: [300, 400, 1000, 600] }, origin, CAM);
   assert.equal(cut.floor, "cut_off");
@@ -62,12 +57,22 @@ test("the robot's pitch: nose up puts the same row further away", () => {
   assert.ok(up.distanceM! > 1.15, `${up.distanceM}`);
 });
 
-test("doors and doorways are lines along the front edge", () => {
-  const p = place({ label: "door", bbox: [0, 300, rowAt(1.5), 700] }, origin, CAM);
-  assert.equal(p.kind, "line");
-  near(p.cx, CAM.x + 1.5);
-  assert.equal(corners(p).length, 2);
-  assert.equal(place({ label: "doorway", bbox: [0, 300, rowAt(1.5), 700] }, origin, CAM).kind, "line");
+test("the box's size against its label's: a 20 cm doorway too small, a 45 cm chair ok, a box cut at a side unknown", () => {
+  const box = (label: "doorway" | "chair" | "sofa", widthM: number, x1 = 400, d = 1) =>
+    place({ label, bbox: [300, x1, rowAt(d), x1 + widthM / d * CAM.focalPx / CAM.width * 1000] }, origin, CAM);
+  const doorway = box("doorway", 0.2);
+  near(doorway.width, 0.2);
+  assert.equal(doorway.size, "too_small");    // under half of 70 cm
+  assert.equal(box("chair", 0.45).size, "ok");
+  assert.equal(box("chair", 0.19).size, "too_small");  // under half of 40 cm
+  assert.equal(box("chair", 0.21).size, "ok");
+  assert.equal(box("chair", 1.5, 100, 3).size, "too_big");     // over twice 70 cm
+  assert.equal(box("sofa", 0.55, 300, 2).size, "too_small", "the pouf called sofa (under half of 150 cm): only shown");
+  assert.equal(box("chair", 0.1, 0).size, "unknown", "cut at the left side: only at least this wide");
+  assert.equal(place({ label: "chair", bbox: [300, 900, rowAt(1), 1000] }, origin, CAM).size, "unknown", "cut at the right side");
+  assert.equal(place({ label: "chair", bbox: [300, 400, 1000, 410] }, origin, CAM).size, "unknown", "cut off at the bottom");
+  const sky = place({ label: "chair", bbox: [100, 400, 400, 410] }, origin, CAM);
+  assert.deepEqual([sky.size, sky.width], ["unknown", null], "not placed");
 });
 
 test("checkReport: labels from the list, boxes on 0-1000, what to fix", () => {
