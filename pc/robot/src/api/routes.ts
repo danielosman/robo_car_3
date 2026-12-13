@@ -4,7 +4,8 @@
 //   GET  /api/robot/help[/<command>] the help, as text
 // steer, snap, stop, clear_map, mode and config pre_ms|post_ms go into the queue (stop skips it):
 // one JSON line per command streams back as each ends; ?nowait answers only what was
-// queued. check, the reads (reads.ts), and detect, detect_save and objects (objects/api.ts) answer one JSON object at once. A command
+// queued. check, the reads (reads.ts), and detect, detect_save and objects (objects/api.ts) answer one JSON object at once;
+// detect_all streams one JSON line per snapshot, then its sum. A command
 // the API can't take is answered 400 ("result":"failed"); an unknown one 404.
 import { Hono } from "hono";
 import { commandText, parseAction, parseSteer, PRINTS, withSnaps, type Command, type Parsed } from "./commands.ts";
@@ -12,7 +13,7 @@ import type { Answer, Sender } from "./answers.ts";
 import { checkMoves } from "./check.ts";
 import { help } from "./help.ts";
 import { formatJson } from "./json.ts";
-import { READS, ReadError, TextAnswer, findSnapshot, type ApiContext } from "./reads.ts";
+import { READS, ReadError, StreamedAnswer, TextAnswer, findSnapshot, type ApiContext } from "./reads.ts";
 import { OBJECT_COMMANDS } from "../objects/api.ts";
 import type { LogItem } from "../log.ts";
 
@@ -48,12 +49,29 @@ export function createApi(ctx: ApiContext): Hono {
     try {
       const answer = await read.run(ctx, arg ? arg.split(/\s+/) : [], flags, { body: arg, query: c.req.query() });
       if (answer instanceof TextAnswer) return new Response(answer.text, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+      if (answer instanceof StreamedAnswer) return streamed(answer);
       return json(formatJson(answer));
     } catch (err) {
       if (err instanceof ReadError) return json(line({ error: err.message }), err.status);
       throw err;
     }
   });
+
+  // Each line as it comes; Ctrl-C (the reader gone) stops the lines (detect_all ends
+  // after the snapshot it is on).
+  function streamed(answer: StreamedAnswer): Response {
+    const lines = answer.lines[Symbol.asyncIterator]();
+    const stream = new ReadableStream<string>({
+      async pull(controller) {
+        try {
+          const next = await lines.next();
+          if (next.done) controller.close(); else controller.enqueue(`${line(next.value)}\n`);
+        } catch (err) { controller.enqueue(`${line({ error: (err as Error).message })}\n`); controller.close(); }
+      },
+      async cancel() { await lines.return?.(); },
+    });
+    return new Response(stream.pipeThrough(new TextEncoderStream()), { headers: JSON_TYPE });
+  }
 
   async function check(commands: Command[]): Promise<Response> {
     if (commands.some(cmd => cmd.name === "watch")) return json(line({ command: "check", result: "failed", why: "watch can't be checked" }), 400);

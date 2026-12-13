@@ -36,13 +36,21 @@ export interface Read {
   help: string;   // a few simple sentences
   // req: the request as it came, for a command whose argument isn't words (detect_save's
   // JSON) or whose flags carry a value (--by=<name>: query.by)
-  run(ctx: ApiContext, args: string[], flags: Set<string>, req?: { body: string; query: Record<string, string | undefined> }): Promise<object | TextAnswer>;
+  run(ctx: ApiContext, args: string[], flags: Set<string>, req?: { body: string; query: Record<string, string | undefined> }): Promise<object | TextAnswer | StreamedAnswer>;
 }
 
 // An answer that is text, not JSON (robot frames and imu without --json).
 export class TextAnswer {
   readonly text: string;
   constructor(text: string) { this.text = text; }
+}
+
+// An answer that comes as JSON lines, each as it is ready (robot detect_all: one a
+// snapshot, then the sum). The CLI prints them as they come, and the connection never
+// waits long for its next line.
+export class StreamedAnswer {
+  readonly lines: AsyncIterable<object>;
+  constructor(lines: AsyncIterable<object>) { this.lines = lines; }
 }
 
 // A read that can't answer: the message says why; status is the HTTP status.

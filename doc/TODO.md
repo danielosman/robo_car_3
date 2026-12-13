@@ -15,9 +15,10 @@ so the count shows what to build first.
 
 As of 13 Dec 2026:
 
-1. **Camera objects placed once on the map: build the MVP**
-   ([OBJECT_PLACING_PLAN.md](OBJECT_PLACING_PLAN.md), agreed 13 Dec): one rectangle per
-   real object (a chair round all its legs), M1-M3, then Daniel judges it on the page.
+1. **Camera objects placed once on the map: the fixes from Daniel's look, M5-M8**
+   ([OBJECT_PLACING_PLAN.md](OBJECT_PLACING_PLAN.md)): one rectangle per real object (a
+   chair round all its legs). MVP built and judged 13 Dec; next M5-M8 (false objects,
+   rectangles over free floor), then "After the MVP".
    Using the rectangles as obstacles comes after. The 6° bend of 12 Dec is left as it is
    (WATCH_LIST.md).
 2. **The README's other robot tests not run yet** ("Robot tests after the data-flow

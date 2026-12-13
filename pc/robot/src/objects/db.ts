@@ -1,11 +1,19 @@
 // The objects' rows in DuckDB (the tables are in store.ts' SCHEMA): a detection run on a
-// snapshot with its boxes and their shapes on the map, saved replacing that snapshot's
-// earlier run; read back for one snapshot, and the boot's objects up to a snapshot.
+// snapshot with its boxes, saved replacing that snapshot's earlier run; read back for
+// one snapshot. Objects are not stored: objectsAt works them out on every read from the
+// boot's boxes (link.ts), so a new pose correction or calibration moves them all.
+//   saveRun(store, run, detections)          a run and its boxes, replacing the snapshot's earlier run
+//   runOf(store, boot, n)                    the snapshot's run and boxes, each with where it meets the floor
+//   objectsAt(store, outlines, boot, n)      the boot's objects from the boxes up to snapshot n (map frame, m and rad)
+//   pageObjects(store, outlines, boot, n)    both, for the page
+//   transcriptOf(store, boot, n)             the run's conversation
 import { timestampValue } from "@duckdb/node-api";
 import type { Store } from "../store.ts";
-import type { Detection } from "./labels.ts";
-import type { Placed } from "./place.ts";
-import type { Mounting } from "../mounting.ts";
+import type { OutlineMaps } from "../maps/outline/index.ts";
+import { corrected, rawOf } from "../correction.ts";
+import type { Detection, Label } from "./labels.ts";
+import { cameraGeometry, place, type CameraGeometry, type Floor, type SnapshotPoseLike } from "./place.ts";
+import { objectsOf, type Linked, type Sighting } from "./link.ts";
 
 // model: who found the boxes (the vision model, or detect_save's --by). From detect_save
 // the rest may be null: an outside agent doesn't say how it worked.
@@ -14,73 +22,90 @@ export interface DetectRun {
   reasoningBudget: number | null; seconds: number | null; turns: number | null; result: "ok" | "failed"; why: string | null; transcript: string | null;
 }
 
-export interface StoredObject {
-  object_id: string; sequence: number; n: number; label: string; floor: string; kind: string | null; distance: number | null;
-  cx: number | null; cy: number | null; width: number | null; depth: number | null; angle: number | null;
-  ymin: number; xmin: number; ymax: number; xmax: number; confidence: number | null;
-}
+// A stored box, with where its bottom edge meets the floor (place.ts): floor, and the
+// camera's distance to its front edge (m; null when not on the floor).
+export interface StoredBox extends Detection { n: number; floor: Floor; distance: number | null }
 
 const snapshotId = (boot: string, sequence: number) => `${boot}-${sequence}`;
 const localUs = (ms: number) => BigInt(Math.round((ms - new Date(ms).getTimezoneOffset() * 60000) * 1000));
 
 // Saves a run, replacing the snapshot's earlier one (to tweak later: keep every run).
-export async function saveRun(store: Store, run: DetectRun, detections: Detection[], placed: Placed[]): Promise<void> {
+export async function saveRun(store: Store, run: DetectRun, detections: Detection[]): Promise<void> {
   const id = snapshotId(run.boot, run.sequence);
   await store.write(async c => {
     await c.run("BEGIN TRANSACTION");
-    const objects = (await c.runAndReadAll("SELECT object_id FROM object_detections WHERE snapshot_id = $1", [id])).getRowObjects();
-    for (const o of objects) await c.run("DELETE FROM map_objects WHERE object_id = $1", [String(o.object_id)]);
-    for (const table of ["detect_runs", "detections", "object_detections"]) await c.run(`DELETE FROM ${table} WHERE snapshot_id = $1`, [id]);
+    for (const table of ["detect_runs", "detections"]) await c.run(`DELETE FROM ${table} WHERE snapshot_id = $1`, [id]);
     await c.run(`INSERT INTO detect_runs VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
       [id, run.boot, run.sequence, timestampValue(localUs(run.atMs)), run.model, run.promptVersion, run.thinking, run.seconds,
        run.turns, run.result, run.why, run.transcript, run.reasoningBudget]);
     for (const [n, d] of detections.entries()) {
-      const p = placed[n], objectId = `${id}-${n}`;
       await c.run("INSERT INTO detections VALUES ($1, $2, $3, $4, $5, $6, $7, $8)", [id, n, d.label, ...d.bbox, d.confidence]);
-      await c.run("INSERT INTO map_objects VALUES ($1, $2, $3, $4, 'camera', $5, $6, $7, $8, $9, $10, $11, $12)",
-        [objectId, run.boot, run.sequence, d.label, p.floor, p.kind, p.distanceM, p.cx, p.cy, p.width, p.depth, p.angle]);
-      await c.run("INSERT INTO object_detections VALUES ($1, $2, $3)", [objectId, id, n]);
     }
     await c.run("COMMIT");
   });
 }
 
-const OBJECTS_SQL = `SELECT o.object_id, o.sequence, od.n, o.label, o.floor, o.kind, o.distance, o.cx, o.cy, o.width, o.depth, o.angle,
-    d.ymin, d.xmin, d.ymax, d.xmax, d.confidence
-  FROM map_objects o JOIN object_detections od USING (object_id) JOIN detections d ON d.snapshot_id = od.snapshot_id AND d.n = od.n`;
-
-const numberOrNull = (v: unknown) => (v === null || v === undefined ? null : Number(v));
-function objectRow(r: Record<string, unknown>): StoredObject {
-  return {
-    object_id: String(r.object_id), sequence: Number(r.sequence), n: Number(r.n), label: String(r.label), floor: String(r.floor),
-    kind: r.kind === null ? null : String(r.kind), distance: numberOrNull(r.distance),
-    cx: numberOrNull(r.cx), cy: numberOrNull(r.cy), width: numberOrNull(r.width), depth: numberOrNull(r.depth), angle: numberOrNull(r.angle),
-    ymin: Number(r.ymin), xmin: Number(r.xmin), ymax: Number(r.ymax), xmax: Number(r.xmax), confidence: numberOrNull(r.confidence),
-  };
+// The boot's boxes from snapshots up to `sequence` (only that one: `only`), each with its
+// snapshot's pose as raw odometry (the row holds what the robot sent, with its own
+// correction: store.ts rawPose), in snapshot order.
+async function boxesUpTo(store: Store, boot: string, sequence: number, only = false) {
+  const rows = await store.read(async c => (await c.runAndReadAll(`SELECT s.sequence, s.message_number, s.x, s.y, s.yaw, s.pitch,
+      d.n, d.label, d.ymin, d.xmin, d.ymax, d.xmax, d.confidence
+    FROM detections d JOIN snapshots s ON s.snapshot_id = d.snapshot_id
+    WHERE s.boot_id = $1 AND ${only ? "s.sequence = $2" : "s.sequence <= $2"} AND s.x IS NOT NULL ORDER BY s.sequence, d.n`,
+    [boot, sequence])).getRowObjects());
+  const corrections = await store.corrections(boot);
+  return rows.map(r => ({
+    sequence: Number(r.sequence), n: Number(r.n), label: String(r.label) as Label, confidence: Number(r.confidence),
+    bbox: [Number(r.ymin), Number(r.xmin), Number(r.ymax), Number(r.xmax)] as Detection["bbox"],
+    raw: rawOf(corrections, Number(r.message_number), { x: Number(r.x), y: Number(r.y), yaw: Number(r.yaw), pitch: Number(r.pitch ?? 0) }) as SnapshotPoseLike,
+  }));
 }
 
-// The snapshot's run and its objects; null if detect never ran on it.
+async function cameraOf(store: Store, boot: string): Promise<CameraGeometry> {
+  const mounting = await store.mountingOf(boot);
+  if (!mounting) throw new Error(`boot ${boot} has no mounting in the database`);
+  return cameraGeometry(mounting);  // the boot's own copy
+}
+
+// The snapshot's run and its boxes; null if detect never ran on it.
 export async function runOf(store: Store, boot: string, sequence: number) {
   const id = snapshotId(boot, sequence);
-  return store.read(async c => {
-    const run = (await c.runAndReadAll(`SELECT model, prompt_version, thinking, reasoning_budget, seconds, turns, result, why,
-      strftime(ran_at, '%Y-%m-%d %H:%M:%S') AS ran_at FROM detect_runs WHERE snapshot_id = $1`, [id])).getRowObjectsJson()[0];
-    if (!run) return null;
-    const objects = (await c.runAndReadAll(`${OBJECTS_SQL} WHERE od.snapshot_id = $1 ORDER BY od.n`, [id])).getRowObjectsJson();
-    return { run: run as Record<string, unknown>, objects: objects.map(o => objectRow(o as Record<string, unknown>)) };
+  const run = await store.read(async c => (await c.runAndReadAll(`SELECT model, prompt_version, thinking, reasoning_budget, seconds, turns, result, why,
+    strftime(ran_at, '%Y-%m-%d %H:%M:%S') AS ran_at FROM detect_runs WHERE snapshot_id = $1`, [id])).getRowObjectsJson()[0]);
+  if (!run) return null;
+  const rows = await boxesUpTo(store, boot, sequence, true), cam = rows.length ? await cameraOf(store, boot) : null;
+  const boxes = rows.map((b): StoredBox => {
+    const p = place(b, b.raw, cam!);
+    return { n: b.n, label: b.label, confidence: b.confidence, bbox: b.bbox, floor: p.floor, distance: p.distanceM };
   });
+  return { run: run as Record<string, unknown>, boxes };
 }
 
-// The boot's objects from snapshots up to sequence (the map as the page shows it then).
-export async function objectsUpTo(store: Store, boot: string, sequence: number): Promise<StoredObject[]> {
-  return store.read(async c => (await c.runAndReadAll(`${OBJECTS_SQL} WHERE o.boot_id = $1 AND o.sequence <= $2 ORDER BY o.sequence, od.n`,
-    [boot, sequence])).getRowObjectsJson().map(o => objectRow(o as Record<string, unknown>)));
+// The boot's objects from the boxes of snapshots up to `sequence`: each box's pose is its
+// snapshot's raw odometry corrected by the PC's correction then (the outline map's, as it
+// lists each snapshot's), so the objects are in the map frame the page draws, and are
+// drawn as they are. The first read of a boot builds its outline map (half a minute for
+// a long drive).
+export async function objectsAt(store: Store, outlines: Pick<OutlineMaps, "at">, boot: string, sequence: number): Promise<Linked> {
+  const rows = await boxesUpTo(store, boot, sequence);
+  if (!rows.length) return { objects: [], severalInGate: 0 };
+  const view = await outlines.at(boot, sequence);
+  const correction = new Map((view?.snapshots ?? []).map(s => [s.sequence, s.correction]));
+  const cam = await cameraOf(store, boot), sightings: Sighting[] = [];
+  for (const b of rows) {
+    const c = correction.get(b.sequence);
+    if (!c) throw new Error(`the outline map has no snapshot ${b.sequence}`);
+    sightings.push({ sequence: b.sequence, n: b.n, label: b.label, confidence: b.confidence, bbox: b.bbox, pose: corrected(c, b.raw) });
+  }
+  return objectsOf(sightings, cam);
 }
 
-// For the page: the snapshot's run and boxes, and the boot's objects up to it.
-export async function pageObjects(store: Store, boot: string, sequence: number) {
-  const here = await runOf(store, boot, sequence), all = await objectsUpTo(store, boot, sequence);
-  return { run: here?.run ?? null, here: here?.objects ?? [], map: all };
+// For the page: the snapshot's run and boxes, and the boot's objects up to it (m and rad,
+// as link.ts gives them; robot objects answers in cm and degrees).
+export async function pageObjects(store: Store, outlines: Pick<OutlineMaps, "at">, boot: string, sequence: number) {
+  const here = await runOf(store, boot, sequence), { objects, severalInGate } = await objectsAt(store, outlines, boot, sequence);
+  return { run: here?.run ?? null, here: here?.boxes ?? [], map: objects, several_in_gate: severalInGate };
 }
 
 // The run's conversation (JSON), for looking at what the model said: null if nothing
@@ -90,26 +115,4 @@ export async function transcriptOf(store: Store, boot: string, sequence: number)
     [snapshotId(boot, sequence)])).getRowObjects());
   if (!rows.length) return null;
   return { by: String(rows[0].model), transcript: rows[0].transcript === null ? null : String(rows[0].transcript) };
-}
-
-// Places every saved detection again (place.ts) from the boxes as the model gave
-// them, the snapshots' poses and each boot's own mounting (store.ts boots): after a
-// boot's copy was corrected. The model isn't asked again. boot: only that one's.
-// Returns how many objects were placed.
-export async function placeAgain(store: Store, placeOne: (d: Pick<Detection, "label" | "bbox">, pose: { x: number; y: number; yaw: number; pitch: number },
-                                                          mounting: Mounting) => Placed, boot: string | null = null): Promise<number> {
-  return store.write(async c => {
-    const rows = (await c.runAndReadAll(`SELECT od.object_id, d.label, d.ymin, d.xmin, d.ymax, d.xmax, s.x, s.y, s.yaw, s.pitch, b.mounting
-      FROM object_detections od JOIN detections d ON d.snapshot_id = od.snapshot_id AND d.n = od.n JOIN snapshots s ON s.snapshot_id = od.snapshot_id
-      JOIN boots b ON b.boot_id = s.boot_id WHERE s.x IS NOT NULL AND ($1::VARCHAR IS NULL OR s.boot_id = $1)`, [boot])).getRowObjects();
-    await c.run("BEGIN TRANSACTION");
-    for (const r of rows) {
-      const p = placeOne({ label: String(r.label) as Detection["label"], bbox: [Number(r.ymin), Number(r.xmin), Number(r.ymax), Number(r.xmax)] },
-                         { x: Number(r.x), y: Number(r.y), yaw: Number(r.yaw), pitch: Number(r.pitch ?? 0) }, JSON.parse(String(r.mounting)) as Mounting);
-      await c.run(`UPDATE map_objects SET floor = $2, kind = $3, distance = $4, cx = $5, cy = $6, width = $7, depth = $8, angle = $9
-        WHERE object_id = $1`, [String(r.object_id), p.floor, p.kind, p.distanceM, p.cx, p.cy, p.width, p.depth, p.angle]);
-    }
-    await c.run("COMMIT");
-    return rows.length;
-  });
 }

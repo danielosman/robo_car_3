@@ -405,8 +405,8 @@ then the agent runs the tests via `./robot` (section 2).
   shows them as lost.
 - **DuckDB is opened per write batch** (~7.5 ms); check on a long watch.
 - **PicoA's UART receive buffer** holds ~200 ms of PicoB's traffic; the worst loop is ~29 ms.
-- **`place-objects`** re-places boots with their stored mounting; `--from-file` after
-  a calibration.
+- **A boot's mounting copy after a calibration:** `place-objects --from-file` set it
+  until 13 Dec; nothing does now (objects are worked out on read from the boot's copy).
 
 ## 14. Open questions for Daniel
 

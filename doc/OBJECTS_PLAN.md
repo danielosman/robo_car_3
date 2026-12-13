@@ -219,8 +219,8 @@ they were found.
 
 These numbers are constants in the server's code (`CAMERA_GEOMETRY` in
 `pc/robot/src/objects/place.ts`, one place), not stored in the database: they don't
-change per snapshot. When the calibration changes them, `npm run place-objects`
-places every stored box again (the model isn't asked again).
+change per snapshot. (Since 13 Dec objects are worked out from the stored boxes on every
+read, `doc/OBJECT_PLACING_PLAN.md`: `npm run place-objects` is gone.)
 
 The old plans said 8.5 cm up and no offset to the side; Daniel's new measurement
 replaces that. The firmware's `FOCAL_PX` (`picoA/app/camera_motion.c`) was 160

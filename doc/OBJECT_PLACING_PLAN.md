@@ -1,9 +1,10 @@
 # Placing camera objects on the map — plan (13 Dec 2026)
 
 Written so a fresh agent can build it from this file alone. **The MVP is agreed (Daniel,
-13 Dec): build M1-M3, then stop for Daniel's verdict (M4).** The rest of the design
+13 Dec). M1-M4 are done (CHANGELOG, 13 Dec): built, and judged by Daniel on the page.
+Next: the fixes from his look, M5-M8, then "After the MVP".** The rest of the design
 comes after it, each part only when its turn comes. The research behind it is in the
-log at the end; "How an expert would approach this" is a second opinion, not
+CHANGELOG (13 Dec, "research log"); "How an expert would approach this" is a second opinion, not
 instructions (see its note).
 
 ## What and why
@@ -40,18 +41,26 @@ instructions (see its note).
   1. **Tests:** written first where they make sense; `npm test`, `npm run lint` and
      `npm run typecheck` in `pc/robot` green.
   2. **Checked on real data:** the step's "done when" run on boot `5f73eb67` on the test
-     server, and its result written in the CHANGELOG (numbers, and what looked wrong).
+     server, and its result written in the CHANGELOG (numbers, and what looked wrong);
+     `robot objects 195` saved as `objects_<step>.json` and compared with the step
+     before (see "Decided").
   3. **Reviewed:** a fresh reviewer subagent (AGENTS.md "Code review": it reads Daniel's
      guide itself and only reports). The main session fixes what it finds, runs 1 and 2
      again, and asks a fresh reviewer again if the fixes were large.
   4. **The docs** updated as in "Rules" above.
   - **A check that fails:** fix it within the step. If it can't be fixed, or the fix
     would change the plan, stop and ask Daniel; don't go on to the next step.
-  - **M4 is Daniel's:** after M3, stop, give Daniel the test page's address, and wait for
-    his verdict before anything after the MVP.
+  - **Daniel looks after M8:** stop, give Daniel the test page's address, and wait for
+    his look before "After the MVP".
 - **No robot needed.** Everything runs on stored snapshots. Use a test server on a copy
   of the database (README "The page without the robot"; `pc/robot/vlm_lab/README.md`
   "Set-up"). Never start, stop or write to Daniel's own server or database.
+- **The test data, ready:** `pc/robot/recordings/object_mvp_13dec/` (not in git): a
+  copy of the database with only boot `5f73eb67`, every snapshot detected (prompt 7,
+  thinking off), its pictures, and `objects_195.json` (`robot objects 195` at M4, to
+  compare with). Copy the folder (never use it in place), then in `pc/robot/`:
+  `RECORDINGS=<the copy> ROBOT_PORT=4311 PORT=8091 ANNOUNCE_TO=127.0.0.1 npm start`.
+  No `detect_all` needed. The first `robot objects` of the boot takes ~35 s.
 - **The model:** llama.cpp on http://127.0.0.1:8080 (Daniel starts it), `MODEL`
   `gemma-4-31b` (pc/robot/.env), thinking off, temperature 0.
 - **Simple first** (DATA_FLOW_PLAN.md): a rare case returns an error, is counted or is
@@ -68,7 +77,17 @@ instructions (see its note).
   snapshots and the model's answers, helped by the numbers in "How a step is judged".
   Not against `doc/room_outline_12dec.svg` (wrong in some details).
 - The expert section is an alternative view only.
-- The MVP first (M1-M3); Daniel judges M4 on the page.
+- The MVP first (M1-M3); Daniel judged it on the page (M4).
+- After M4 (Daniel, 13 Dec): "good for an MVP". The worst errors are false objects and
+  rectangles over free floor: as obstacles they would close floor the robot can drive.
+  Fix those first (M5-M8), then "After the MVP". Free floor alone never deletes an
+  object: chairs and tables are mostly free floor to the ToF, and they are the main case.
+- Only `sure` objects will become obstacles (when obstacles come; not in this plan).
+- Objects are kept to compare results between changes (Daniel, 13 Dec): each step saves
+  `robot objects 195` of the test data as `objects_<step>.json` (e.g. `objects_m5.json`)
+  beside `objects_195.json` (M4) in `pc/robot/recordings/object_mvp_13dec/`, and its
+  CHANGELOG entry says what changed against the step before. Not in the database: the
+  objects stay worked out on read.
 
 ## Words
 
@@ -101,25 +120,31 @@ instructions (see its note).
   image tokens; the raw picture gets 80). Detection on enlarged pictures halved the
   distance error against the ToF and found two missed objects.
 
-## How it works now (before this plan)
+## How it works now (the MVP's M1-M3, 13 Dec)
 
-- `robot detect n` (`objects/api.ts`, `session.ts`): the raw 160 × 120 picture to the
-  model; boxes `[ymin, xmin, ymax, xmax]` on 0-1000 (`labels.ts`); each checked and saved.
-- `objects/place.ts`: one rectangle per box from its bottom edge, by the snapshot's raw
-  odometry pose; depth per label (`labels.ts` DEPTH_M).
-- `objects/db.ts`: tables `detect_runs`, `detections`, `map_objects`,
-  `object_detections` (schema in `store.ts`). A new run replaces the snapshot's old one.
-- The page (`public/app.js` drawObjects) draws every sighting's rectangle, corrected by
-  its snapshot's correction.
+- `robot detect n` (`objects/api.ts`, `session.ts`): the picture to the model, enlarged
+  4.8× for Gemma (prompt version 7); boxes `[ymin, xmin, ymax, xmax]` on 0-1000
+  (`labels.ts`), saved in `detect_runs` and `detections` (`objects/db.ts`, schema in
+  `store.ts`). A new run replaces the snapshot's old one. `robot detect_all [--from=n]`:
+  every snapshot of the newest boot without a run, thinking off.
+- **Objects are worked out on read** (`db.ts` `objectsAt`, `objects/link.ts`
+  `objectsOf`): the boot's boxes up to a snapshot, each pose raw odometry corrected by the
+  outline map's correction then; each box joins the object it fits (the gate) or starts a
+  new one; one rectangle per object, sized by `TYPICAL_SIZE`. Nothing about objects is
+  stored. ARCHITECTURE.md, `objects/`, says how.
+- `robot objects [n]` and the page (`/api/snapshots/<boot>/<n>/objects`) show them; the
+  page draws them as they come.
+- **At M4** (the test data, snapshot 195): 30 objects, 131 of 240 boxes with several
+  objects in their gate (CHANGELOG, 13 Dec).
 
 ## The first version (MVP)
 
-Proposed by a fresh reviewer, **agreed by Daniel (13 Dec).** It gives the main
+**Agreed by Daniel (13 Dec).** It gives the main
 value (one rectangle per real chair-like object, not five copies) with code only: no
 model call besides detect, nothing new stored. Build this first; the full design below
 comes after it, step by step.
 
-### What the MVP does
+### What the MVP does (built: M1-M3)
 
 - Detect runs on every snapshot of a boot, on the enlarged picture.
 - Objects are **worked out on read**, from the stored boxes, in snapshot order: each box
@@ -128,107 +153,118 @@ comes after it, step by step.
 - Each object is one rectangle: a fused point from all its boxes, sized by the label.
 - The page and `robot objects` show the objects.
 
-### M1: detect on the enlarged picture, for a whole boot
+### M1-M4: done (13 Dec)
 
-- **The picture:** in `objects/api.ts` (detect's `run`), read the PNG with
-  `snapshot.ts` `readGrayPng`, enlarge it to 768 × 576 by nearest neighbour (the source
-  pixel of output column x is `floor(x × 160 / 768)`, the same for rows with 120 / 576),
-  and write it back as a grey PNG (export a `grayPng(width, height, pixels)` from
-  `snapshot.ts`, built on its private `png()`).
-- **Gemma only.** For a Qwen model (`promptFor` family `qwen`) send the raw picture: its
-  boxes come in pixels against `labels.ts` `PICTURE_PX` (160 × 120).
-- **The prompt text stays as it is** (it says 160 × 120: that is what was tested).
-  `PROMPT_VERSION` 7, its comment: "the picture enlarged 4.8× (768 × 576)".
-- **Runs are replaced as now** (no schema change).
-- **A batch command:** `robot detect_all [--from=n]`: detect on every snapshot of the
-  newest boot that has no run yet, from n on, thinking off, one at a time; one log line
-  each; answers when done with how many ran, failed, and the boxes found. 195 snapshots
-  take about 15 min.
-- **Done when:** on boot `5f73eb67` (a test server, see "For the fresh worker"),
-  snapshots 2 105 112 132 172 192 9 101 104 115 118 119 128 139 140 146 87 93 94 152
-  give about 38 boxes in all (13 Dec: raw 32, enlarged 38), and where the ToF hits the
-  object (2, 105, 112, 132, 172, 101, 104, 118: the box or the pouf in each) the camera's
-  distance is within about 6 cm of the ToF's on average (13 Dec: 4.8 cm). Get the ToF
-  numbers with `vlm_lab/detect.ts` (its README).
+- Built as "How it works now" says, then judged by Daniel; what was found is in the
+  CHANGELOG. The MVP's numbers (the gate, the doubts, stands, sure) are in `link.ts`.
 
-### M2: objects from boxes (`objects/link.ts`, pure, with tests)
+## Fixes from M4 (M5-M8, agreed 13 Dec)
 
-`objectsOf(sightings, camera)`, the sightings in snapshot order. A sighting: sequence,
-n, label, confidence, bbox, the snapshot's pose in the map frame (raw pose corrected by
-`outlines.correction(boot, sequence)`: the correction the PC had at that snapshot),
-pitch.
-- **Left out:** boxes not placed (`place.ts` floor `above_horizon` or `too_far`), doors
-  and doorways (lines), persons and animals (they move).
-- **Per sighting:** the camera's position in the map frame; the box's middle ray (the
-  bearing of the middle of x1 and x2); the camera distance `d` (`place.ts` distanceM) with
-  doubt `max(0.05, 0.1 × d²)` m; the width (`place.ts` width).
-- **The gate** against each object so far: the object's point seen from this camera
-  gives a bearing and a range `r`. Inside if that bearing lies within the box's edge
-  bearings widened by `3° + atan(0.3 / r)` each side, and `|d − r| < 3 × sqrt(doubt² +
-  0.1²) + depth / 2` (depth: the object's label depth). Never an object that already has
-  a box from the same snapshot.
-- **Several inside:** the one whose bearing is nearest the box's middle; counted (shown
-  by `robot objects`). **None:** a new object.
-- **An object's point** after each new link: the least-squares point of
-  `vlm_lab/fuse.ts` (each ray's sideways miss with doubt `0.03 + 0.035 × range` m, each
-  distance with its doubt; Gauss-Newton, 20 rounds, from the mean of the single points).
-  Sightings of one stand (camera within 10 cm and 10° of the stand's first snapshot, in
-  snapshot order) share one weight: each gets 1 / (how many in that stand).
-- **Its rectangle:** the point is the front middle. Width: the larger of its sightings'
-  median width and the low end of the label's typical width. Depth: the middle of the
-  label's typical depth. The front edge square to the mean viewing direction (the mean of
-  the unit vectors from each camera to the point); the centre half the depth behind the
-  point. Typical sizes: `TYPICAL_SIZE` (Check, below), added to `labels.ts` now.
-- **Its label:** the label with the largest sum of `confidence × 1 / (1 + d)`.
-- **How sure:** `sure` with two or more stands whose viewing directions differ by 20° or
-  more, else `maybe`.
-- **Tests:** a chair-like object (60 × 60 cm) seen from 3 stands with 2° and 10 cm noise
-  comes out within 10 cm; two boxes of one snapshot never join; a box 1 m beside an
-  object starts a new one; a stand of 5 snapshots counts as much as a stand of 1.
-- **Done when:** the tests pass, and `objectsOf` run on boot `5f73eb67`'s boxes (from M1)
-  gives a list (by a small script or a test with the stored boxes) whose counts per
-  label are written in the CHANGELOG: how many objects, how many boxes had several
-  objects in their gate.
+Each step ends as "How every step ends" says. All in `objects/` (`link.ts` unless said),
+worked out on read as now; nothing new stored. Check each on the test data with `robot
+objects 195`, the page, and, from `pc/robot/`, `BOOT=5f73eb67 ROBOT_API=http://127.0.0.1:8091
+node vlm_lab/free.ts 195` (free floor under each rectangle), against `objects_195.json`.
 
-### M3: show them
+### M5: the box's size, shown
 
-- **`objects/db.ts`:** `pageObjects(store, outlines, boot, n)`: the boot's boxes from
-  snapshots up to n, their poses (the snapshots row's `x, y, yaw, pitch` back to raw
-  odometry with `store.rawPose`, as `api.ts` does) corrected by
-  `outlines.correction(boot, sequence)`, the boot's mounting (`store.mountingOf`); then
-  `objectsOf`. Rectangles in the map frame. `snapshots_api.ts` passes its `outlines` in.
-  The first read of a boot builds its outline map (~35 s for this boot).
-- **The page** (`public/app.js` drawObjects): draws `objects.map` as it comes, **without**
-  correcting it again (today it corrects each by its snapshot's correction: that must go).
-  One rectangle per object in its label's colour; dashed if `maybe`; the shown snapshot's
-  boxes still drawn on the picture.
-- **`robot objects [n]`:** the objects up to n: id (its number in order), label, centre,
-  width, depth, angle (cm, degrees), sure or maybe, its snapshots; then the count per
-  label and how many boxes had several objects in their gate. `--transcript` stays as
-  it is.
-- **Stops:** `saveRun` no longer writes `map_objects` and `object_detections`; those
-  tables, `place_again.ts` and `npm run place-objects` go (places are worked out on
-  read). Update `objectOut`, `StoredObject`, the help texts in `objects/api.ts`, and
-  `detect_save` (it calls `saveRun`).
-- **Done when:** on the test server at snapshot 195 the page shows one rectangle per
-  object from M2's list (no per-sighting rectangles left, none corrected twice: an
-  object seen from both sides of the room sits in one place), `robot objects` prints the
-  same list, `robot detect` and `detect_save` still work, and the help texts match.
+- **What:** the size a box implies, next to its label's, so a person (now) and the
+  model (later: "After the MVP" 1, the check) can see a box that can't be. 13 Dec: the
+  "doorways" in 174 and 191 are ~20 cm wide; a doorway is 70-90 cm.
+- **Shown only, nothing left out:** labels wobble (the pouf called sofa is 55 cm wide),
+  and chair and table legs come as real 3-12 cm "table" or "object" boxes.
+- **The rule** (one owner: `place.ts` `place()`, which has the label, the floor, the box
+  and the width): `size` is `too_small` below half the label's smallest width
+  (`TYPICAL_SIZE`), `too_big` above twice its largest, else `ok`; `unknown` when the
+  width is only "at least": not on the floor (`floor` not `floor`), or a side at the
+  picture's edge (x1 ≤ 5 or x2 ≥ 995).
+- **Out:** `size` and the width (cm) per box in `robot detect`, `robot objects` and the
+  page's `here`. The page writes the width after the label ("doorway 20 cm wide") and
+  draws a `too_small` or `too_big` box grey (`unknown` keeps its label's colour;
+  dashed already means "not on the floor": `app.js` `drawBoxes`).
+- **Tests:** a 20 cm doorway is `too_small`, a 45 cm chair `ok`, a box cut at a side
+  `unknown`.
+- **Done when:** 174's and 191's doorways show `too_small` on the page; the counts per
+  label and `size` in the CHANGELOG.
 
-### M4: Daniel judges it on the page
+### M6: depth from what was seen
 
-- The worker runs `robot detect_all` on boot `5f73eb67` on its own test server (a copy of
-  the database, its own ports: "For the fresh worker"), and gives Daniel that page's
-  address at snapshot 195. Daniel judges the objects on the map by eye.
-- **Goal:** one rectangle per real object, chair-sized for each dining chair, where the
-  object stood.
-- `robot objects` gives the list (label, place, size, sure or maybe, its snapshots) for
-  the CHANGELOG.
-- **Only a rough first guess if one is needed:** `doc/room_outline_12dec.svg`, drawn by
-  hand in odometry's frame. Wrong in some details (Daniel, 13 Dec: the second plant's
-  place, the second door). Not used to judge.
+- **What:** a rectangle as deep as the label's middle (`TYPICAL_SIZE`) is too deep for a
+  small thing: the cardboard box (~25 cm) is drawn 45 cm deep, a 5-20 cm "object" 53 cm
+  (object 30 at M4, `objects_195.json`: a chair leg drawn as a 5 × 53 cm sliver).
+- **The rule:** depth = the rectangle's width (as `link.ts` `rectangleOf` gives it: the
+  boxes' median, raised to the label's smallest), clamped to the label's depth range
+  (`TYPICAL_SIZE`): a chair 45 wide is 45 deep, a sofa 150 wide 100 deep, a 5 cm "object"
+  5 deep. A table leg stays 60 × 60 (the table's smallest width): accepted for now. The
+  gate uses the same depth (today the label's middle).
+- `labels.ts` `DEPTH_M` (one box's own rectangle in `place.ts`) then has no reader on
+  the map: remove it and what only it uses in `place.ts`, if nothing else needs them
+  (the `vlm_lab` scripts use `place()`'s `cx`, `cy`, `angle`: keep them working, or
+  change those scripts).
+- **Tests:** a 20 cm box gets a 20 cm deep rectangle; a 150 cm sofa 100 cm.
+- **Done when:** `free.ts 195`: the free floor under the two cardboard-box objects (M4:
+  94 % and 73 %) and the thin "objects" is lower; numbers in the CHANGELOG.
 
-### After the MVP, in this order
+### M7: solid things sit on the ToF's hits
+
+- **What:** the ToF sees solid things well, the camera places them roughly: the
+  cardboard box's two objects at M4 sat 15 and 36 cm from the ToF's hits (around
+  (83, 45) cm), with 73-94 % free floor under them.
+- **Solid labels:** box, cabinet, shelf, sofa, plant (a pot down to the floor). Not chair,
+  table or object (see-through, or unknown).
+- **Blocked cells:** the PC's cell map at snapshot n, columns `BLOCKED` or `OVERHANG`
+  (`snapshot.ts` `COLUMN`), from `maps.viewAtSnapshot(boot, n)`: 0.1 m cells, the
+  window's `columns` (`[ix * cellsY + iy]` from `originX`, `originY`) over its tiles
+  (20 × 20 cells each, tile (tx, ty) starting at cell (tx × 20 − 10, ty × 20 − 10); their
+  columns packed, unpacked by `snapshot.ts` `tileColumns`), as `vlm_lab/lab.ts`
+  `cellsOf` reads the page's JSON. Its frame is the corrected one, as the objects'. No
+  view (null): nothing blocked. `objectsAt` gets `maps` as a new argument; both its
+  callers have it (`objects/api.ts` `ctx.maps`, and `pageObjects` from
+  `snapshots_api.ts`); `objectsOf` gets a lookup `blocked(x, y)` (pure: the caller
+  passes it).
+- **The rule,** after linking (the gate, and M8, keep the unmoved point): the blocked
+  cells whose centre lies across the rectangle's width and within 20 cm before or behind
+  its front edge, each with its offset along the mean viewing direction (− nearer the
+  cameras). With 2 or more, the rectangle moves along that direction only (never
+  sideways: directions are good, distances are not) by the median offset of the cells
+  within 10 cm of the smallest offset (the object's nearest face, not one stray cell).
+  With fewer it stays: `tof: none`. `robot objects` shows `tof` per
+  solid object (`moved 12 cm`, `none`).
+- **Labels wobble** (the office chair was called cabinet): a see-through thing called
+  solid snaps to its base or legs, which is fine; note such cases.
+- **Tests:** a box whose cells are 15 cm nearer moves 15 cm along the view and not
+  across; a wall 30 cm behind the front edge doesn't pull it; a chair never moves.
+- **Done when:** `free.ts 195`: the box, the cabinets, the shelf and the plant pot each
+  under 40 % free floor, or the cause noted (the shelf, 9 at M4, has no blocked cell
+  within 20 cm: its nearest is 35 cm behind, so it won't move); each move in the CHANGELOG; no object
+  pulled onto a wall (looked at on the page).
+
+### M8: misses, counted and shown (the rule for "gone" chosen after)
+
+- **What:** a false object, or one that moved (the office chair and the plant pot roll),
+  stays forever. An object should go when the camera looks at its place, close and
+  clear, and detect finds nothing there. But detect also misses real objects often (a
+  rough count on the test data: real objects have 4-6 stands that missed them), so the
+  rule for "gone" is chosen from the counts, with Daniel: this step counts and shows.
+- **A miss:** a later snapshot (after the object's first box) with an ok detect run,
+  whose camera sees the object's fused point (the unmoved one, as the gate's): within
+  the view minus 5° at each side, 0.4-2.5 m away, no `BLOCKED` or `OVERHANG` cell (M7's
+  lookup: the cell map at n, for every past snapshot) on the line of sight from 0.15 m
+  out to 0.2 m short of the point (as `vlm_lab/views.ts`), and none of its boxes inside
+  the object's gate. Counted by stand ("Words"): one stand's misses count once.
+- **Out:** `robot objects` gives each object's seen stands, missed stands, and its
+  last sighting; the page writes "missed 3×" beside an object missed from 2 or more
+  stands. Nothing is removed yet.
+- **Cost:** a page step now takes 0.07 s, the cell map 0.03 s once kept (0.4 s on its
+  first read); with the misses a step must stay under 0.5 s: measure it.
+- **Tests:** an object missed from 3 stands has 3; misses from far, from behind a
+  blocked cell, or from one stand 5 times count as described.
+- **Done when:** the table per object (seen stands, missed stands, misses since its last
+  sighting) in the CHANGELOG, a few missed views of real objects looked at (why detect
+  missed them), and a proposed "gone" rule for Daniel from that (e.g. misses since the
+  last sighting from 3 stands; the test data's real objects must stay, a rolled chair
+  should go). Then stop for his yes.
+
+## After the MVP, in this order (after M5-M8)
 
 1. The ToF's distance in the box (Measure, below) and the edge rays in the fit.
    **Then test (Daniel's idea, 13 Dec): two distances, two sizes, the model says which is
@@ -247,7 +283,9 @@ pitch.
 
 ## The full design (after the MVP)
 
-The sections below are the full design. Each part is built only when its turn comes in
+The sections below are the full design. **Where M5-M8 set a rule (the box's size,
+depth from width, the ToF snap, misses), it replaces the one here; "After the MVP" sets
+the order (match before check).** Each part is built only when its turn comes in
 "After the MVP"; where the MVP already decided something (the gate's numbers, the
 typical sizes), start from that.
 
@@ -384,8 +422,7 @@ Follow how `store.ts` added columns before.
 - **`match_answers`:** snapshot_id, run, n, candidates (JSON of ids in the order shown),
   decision, same_as (object_id), reasons, note, prompt_version, model, seconds,
   transcript.
-- **`map_objects` and `object_detections`** (one per sighting) stay until the page reads
-  the new objects (step 5), then go.
+- **`map_objects` and `object_detections`:** gone (M3).
 - Detect run again on a snapshot: the old run's links are removed; its answers stay.
   An object left without links is not shown.
 - **Linking a boot again** (`robot objects_run all` on a boot already linked): its
@@ -442,8 +479,7 @@ first, then continue here.
    the best overlap (counted). Tables `objects`, `object_links`. Done when the counts on the test
    boot are written down (objects per real object: the list under "How a step is
    judged").
-5. **The page and the commands** show the new objects; `map_objects` /
-   `object_detections` go.
+5. **The page and the commands** show the new objects (done in M3 for the MVP's objects).
 6. **Check** with the model (`check.ts`, prompt, `sighting_checks`), tests with a fake
    chat (as `session.test.ts`).
 7. **Match** with the model (`match.ts`, prompt, `match_answers`), tests with a fake
@@ -451,8 +487,8 @@ first, then continue here.
 8. **The worker** and `robot config objects`, `robot objects_run`.
 
 Later (not in this plan's first pass): a second pass that links a boot again in one
-batch; `views_of_area` as a tool for the model (tested: vlm_lab/views.ts); the cell-map
-fit for solid objects; objects that go (seen missing where they should be).
+batch; `views_of_area` as a tool for the model (tested: vlm_lab/views.ts). (The cell-map
+fit for solid objects and the misses: M7 and M8.)
 
 ## How a step is judged
 
@@ -466,6 +502,9 @@ fit for solid objects; objects that go (seen missing where they should be).
     each is the goal; note that the chair and the pot roll, so they may truly be in more
     than one place over the run.
   - **The camera's distance against the ToF** where the ToF hits the object.
+  - **Free floor under solid objects** (`vlm_lab/free.ts`): a box, cabinet or shelf
+    mostly free is placed off or drawn too big. Chairs and tables are mostly free by
+    nature.
   - **Flagged links** and rejected sightings, by reason.
 
 ## Other approaches considered (first review)
@@ -570,128 +609,26 @@ above, the sections above win; a change to them needs Daniel's yes.
 
 ## Open for Daniel
 
+- **Chairs called table:** round the dining table the model never said chair; 8
+  "table" objects at M4. M5-M8 don't change labels; "After the MVP" 1 (two sizes) and
+  the check may.
+- **The gate is wide for far boxes:** 131 of 240 boxes had several objects in it (the
+  distance doubt grows as d²). If far boxes still join the wrong object after M5-M8, a
+  tighter distance part is the first thing to try.
+- **A boot's mounting after a calibration:** `npm run place-objects -- --from-file` set
+  it and is gone; objects now use each boot's own copy. Nothing sets it now.
+- **Old runs:** `detect_all` skips a snapshot with any run, also a raw-picture one
+  (prompt 6 and before). Run `robot detect n` again on those if they must count.
+- **The cardboard box stays two objects** after M5-M8 (their fronts ~26 cm apart): the
+  judging goal is one. A tighter gate, or the model's match ("After the MVP" 2), may
+  join them.
 - **A tape-measured truth set** (the expert's check 1): 4-6 objects of boot `5f73eb67`
   measured from two walls, if they still stand where they stood on 12 Dec. It would tell
   how right a fused place is (the tests only show the rays agree), and settle the pose
-  question below with a number.
+  question (the expert's check 2) with a number.
 - **The corrected heading:** the camera pairs say it is off by up to 6.5° at times (23 cm
   sideways at 2 m). The fusion's 3° heading doubt allows for it; if objects come out
   doubled, this is the first suspect.
 - **Thinking on in the worker:** slower, maybe better. To test after step 7. Until then
   everything for objects runs with thinking off (`robot detect`'s own default, thinking
   on with `REASONING_BUDGET`, is left as it is).
-
-## Research log (draft; moves to the CHANGELOG when the plan is final)
-
-Kept here on Daniel's request (13 Dec), so the work survives a lost session. Scripts,
-prompts, results and pictures: `pc/robot/recordings/object_tests_13dec/` (not in git).
-Full numbers: CHANGELOG, 13 Dec, "tests for placing objects once".
-
-### Round 1: the phases tried on Gemma 4 31B, thinking off
-
-- **Set-up:** a test server (port 8091) on a copy of the database; boot `5f73eb67`;
-  corrected poses from the outline maps.
-- **Worked:**
-  - Detect and place with the corrected pose (it matches the map's own robot pose).
-  - Sizes catch wrong labels: the "box" 36 cm tall is the pouf.
-  - The ToF inside the box gives the distance where it hits the object.
-  - Same-or-not from zoomed crops: 8 of 9 right.
-  - Fusing the box's 7 sightings: rays within 3-10 cm of one point (agreement only).
-  - A fit to the cell map by code.
-- **Didn't work:**
-  - The model fixing its own box: it names the problem, rarely changes the numbers, as
-    often worse as better. A zoomed crop didn't help.
-  - Picking the bottom edge from lines 2-3 px apart: chance.
-  - Picking a placement on the cell map, counting its squares: too rough (it chose a
-    rectangle on free floor, "covers the black cells").
-  - The ToF in the box as a plain fact: misleads when something stands in front.
-
-### Round 2: `views_of_area` by code
-
-- The snapshots whose camera saw the box's fused place: 10, the box in every one; 2 of
-  them (13, 96) never run through detect; 5 views blocked by the table's legs left out.
-
-### Round 3: the picture size (research agent, then measured)
-
-- **Gemma 4 on llama.cpp** fits a picture to a token budget (patches of 16 px pooled
-  3 × 3: one token per 48 × 48 px). It enlarges a small picture only up to its minimum.
-- **Measured image tokens:** 160 × 120: 80; 640 × 480: 130; 768 × 576: 192; 960 × 720:
-  300. 768 × 576 is an exact 48 px grid, so it passes through unchanged.
-- **Detection at 4.8× (20 snapshots):** the box distances against the ToF: errors 9, 15,
-  9, 15, 12, 4 cm before, 3, 5, 8, 8, 7, 1 cm after. Found now: the pouf in 115, the plant
-  pot in 146. Lost: the chair in 87. The sofa in 192: 347 → 103 cm (ToF 109).
-- **6× (960 × 720, 300 tokens) against 4.8×:** mean distance error against the ToF over
-  the 8 objects it hits: raw 7.8 cm, 4.8× 4.8 cm, 6× 5.0 cm. Both find 38 objects in the
-  20 pictures (raw 32), but not the same ones (6× found the pouf in 119, lost it in 128).
-  4.8× kept: fewer tokens, no server flag.
-- **Cropping:** gives the object more tokens but adds no pixels; it didn't help the box
-  check. Not used for now; zoomed crops stay for matching, where they worked.
-- **For Qwen VL later:** llama.cpp asks for `--image-min-tokens 1024` for its boxes.
-- Sources: Gemma vision docs, the HF Gemma 4 processor, llama.cpp `tools/mtmd`
-  (links in the CHANGELOG).
-
-### Round 4: the first review's points tested
-
-- **Odometry against corrected poses** for the box's fusion: odometry 2-9 cm, corrected
-  3-10 cm. Agreement only (see phase 5), so it decides nothing.
-- **Thin objects:** the office chair, 7 sightings, camera distances only: rays within
-  0-15 cm of one point; single placements scatter 53 cm. Agreement only, and the chair
-  rolls, so its sightings may span more than one place. With the ToF allowed, the wall
-  behind pulled the point 31 cm: the ToF rule had to change (phase 2).
-
-### Round 5: the expert review, and the lab saved
-
-- A second fresh reviewer read the plan as an expert and wrote "How an expert would
-  approach this". Its corrections to the log were taken: the fusion numbers are
-  agreement, not accuracy; the direction's accuracy is not measured; detect runs are kept,
-  not replaced.
-- The useful scripts are now in `pc/robot/vlm_lab/` (README there): image tokens, detect
-  at any size, match, fuse, `views_of_area`, the map picture for a model. The dead ends
-  (the box fix, the line picker, the map pick) stay only in
-  `recordings/object_tests_13dec/`.
-
-### Round 6: draft 4
-
-- Daniel (13 Dec): chair-like objects (one rectangle around all the legs) are the main
-  case, not later; the plan must be enough for a fresh worker; the expert section is a
-  second opinion only.
-- Draft 4 adds the files, tables, algorithms with their numbers, prompts and tools,
-  steps with "done when". `vlm_lab/prompts/check_draft.md` holds the old box-review
-  prompt as a start for the check's prompt.
-
-### Round 7: draft 5 (the MVP)
-
-- A fresh reviewer went through draft 4 as a fresh worker would: storage, the page and
-  linking would have made it guess (one run per snapshot is the table's key; the page
-  would have corrected objects twice; re-linking undefined; no recipe for the enlarged
-  picture in the server; "done when" not checkable; the dining chairs missing from the
-  judging list). All taken in.
-- It proposed the MVP: code-only linking worked out on read, nothing new stored, the
-  tested point fit; judged against Daniel's drawing of 12 Dec. Taken in as the first
-  version, waiting for Daniel's yes.
-
-### Round 8: judged on the page
-
-- Daniel (13 Dec): `room_outline_12dec.svg` is wrong in some details (the second plant,
-  the second door); he judges the objects on the page. M4 changed to that; the drawing
-  is only a rough first guess.
-
-### Round 9: sizes as feedback (Daniel's questions)
-
-- Already tested in round 1: the box check got the sizes its box implies, a typical size
-  and the ToF. It used them for meaning ("too narrow for a table", "a 12 cm tall table is
-  impossible", a shadow rejected), not to fix the box. Not measured: how much the facts
-  helped against no facts (that run was stopped early).
-- New, not tested: the two-distances question ("After the MVP", 1).
-
-### Round 10: how every step ends
-
-- Daniel asked whether the plan says to test and review every step before going on. It
-  said so only once, in general. Now "For the fresh worker" says how every step ends
-  (tests, a check on real data, a fresh reviewer, the docs) and that the next step waits;
-  M2 and M3 got their "done when"; M4 waits for Daniel's verdict.
-
-### Round 11: the MVP agreed
-
-- Daniel (13 Dec): yes to the MVP; the plan committed. Next session: a fresh worker
-  builds M1-M3 from this file.

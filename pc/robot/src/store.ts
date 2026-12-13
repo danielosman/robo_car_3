@@ -19,7 +19,7 @@
 //   snapshots  one per snapshot, its bytes as they came, its pose, action, camera and
 //              colour reading; snapshot_zones (its ToF frame), snapshot_features; the
 //              picture a PNG beside the database
-//   detect_runs, detections, map_objects, object_detections: objects (objects/db.ts)
+//   detect_runs, detections: objects (objects/db.ts; the objects themselves are worked out on read)
 //   walls, wall_sightings, frame_poses: the outline maps' walls, written by robot walls
 //              (maps/outline/index.ts); built again from the frames each time
 // Times: t_us and t_s are since power-up (µs as sent, s); robot_clock_us is PicoA's
@@ -115,14 +115,8 @@ CREATE TABLE IF NOT EXISTS detect_runs (  -- one per snapshot detected: how the 
 CREATE TABLE IF NOT EXISTS detections (  -- the boxes y first on 0-1000, whatever the model gave (objects/labels.ts)
   snapshot_id VARCHAR, n INTEGER, label VARCHAR, ymin INTEGER, xmin INTEGER, ymax INTEGER, xmax INTEGER,
   confidence INTEGER);  -- 0-100 %, the model's own
-CREATE TABLE IF NOT EXISTS map_objects (  -- the shapes on the map, m and rad in the boot's map frame
-  object_id VARCHAR PRIMARY KEY, boot_id VARCHAR, sequence INTEGER, label VARCHAR,
-  source VARCHAR,     -- camera (a first guess from one detection)
-  floor VARCHAR,      -- floor, cut_off (at most this far), above_horizon, too_far (the last two: not placed)
-  kind VARCHAR,       -- rect, line, or NULL (not placed)
-  distance DOUBLE,    -- camera to the front edge's middle, along the floor
-  cx DOUBLE, cy DOUBLE, width DOUBLE, depth DOUBLE, angle DOUBLE);
-CREATE TABLE IF NOT EXISTS object_detections (object_id VARCHAR, snapshot_id VARCHAR, n INTEGER);  -- which boxes made an object
+DROP TABLE IF EXISTS map_objects;        -- until 13 Dec: one shape per box; objects are now worked out on read (objects/link.ts)
+DROP TABLE IF EXISTS object_detections;
 CREATE TABLE IF NOT EXISTS walls (  -- the outline maps' walls (maps/outline/walls.ts), as robot walls last built them; m and rad, map frame
   boot_id VARCHAR, band VARCHAR, wall INTEGER,
   x DOUBLE, y DOUBLE, angle DOUBLE, length DOUBLE,   -- its middle, its direction, its length
@@ -236,7 +230,7 @@ export class Store {
     return row ? (JSON.parse(String(row.mounting)) as Mounting) : null;
   }
 
-  // Replaces a boot's copy of the mounting (npm run place-objects -- --from-file).
+  // Replaces a boot's copy of the mounting (no command uses it since place-objects went, 13 Dec).
   async setMounting(boot: string, m: Mounting): Promise<void> {
     await this.write(c => c.run("UPDATE boots SET mounting = $2 WHERE boot_id = $1", [boot, JSON.stringify(m)]));
   }

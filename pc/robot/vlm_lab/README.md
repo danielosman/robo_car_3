@@ -2,7 +2,7 @@
 
 Small scripts for trying the local vision model (Gemma 4 on llama.cpp) on stored snapshots,
 outside the server. Made for [doc/OBJECT_PLACING_PLAN.md](../../../doc/OBJECT_PLACING_PLAN.md);
-its research log says what they showed. Not part of the server: nothing here is imported
+the CHANGELOG (13 Dec, "research log") says what they showed. Not part of the server: nothing here is imported
 by `src/`, and it isn't type-checked or linted with it.
 
 ## Set-up
@@ -44,6 +44,8 @@ by `src/`, and it isn't type-checked or linted with it.
   distances only. The pass distances show agreement, not accuracy.
 - `node vlm_lab/views.ts <x> <y> [range]`: the snapshots whose camera saw a map point,
   with nothing blocked in between.
+- `node vlm_lab/free.ts <n>`: how much of each object's rectangle at snapshot n is free
+  floor, blocked or unknown by the PC's cell map (solid things should be mostly blocked).
 - `node vlm_lab/map.ts <n> [map snapshot] [rectangles]`: the cell map around snapshot n's
   robot, drawn for a model.
 - `py/`: `render_map.py` (that map picture), `overlay.py` (boxes on a picture, enlarged

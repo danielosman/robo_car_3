@@ -739,23 +739,37 @@ Node 24, TypeScript run directly; `npm start` serves http://127.0.0.1:8081/.
   `{label, bbox: [ymin, xmin, ymax, xmax]}` on 0-1000; a fixed list of labels
   (`labels.ts`: chair, table, sofa, door, wall, plant, shelf, cabinet, box, object).
   Wrong calls go back with what to fix (3 corrections), no call gets a reminder (3),
-  the first empty list is pushed back once. `place.ts` puts each box's bottom edge
-  on the floor through the camera (the boot's own copy of the mounting; its numbers in [CAMERA_PARAMS.md](CAMERA_PARAMS.md))
-  and the snapshot's pose and pitch: its front edge, and a
-  rectangle of the label's depth behind it (doors and walls a line); camera only.
-  `db.ts`: `detect_runs`, `detections`, `map_objects`, `object_detections` in
-  DuckDB; a new run on a snapshot replaces the old. `robot detect_save <n>
+  the first empty list is pushed back once. Gemma gets the picture enlarged 4.8×
+  (768 × 576, nearest neighbour: `session.ts` `enlarged()`), Qwen the raw one.
+  `robot detect_all [--from=n]` runs detect without thinking on every snapshot of the
+  newest boot that has no run yet, one JSON line each as it ends (`StreamedAnswer`,
+  `api/reads.ts`), then the sum. `place.ts` puts a box's bottom edge on the floor
+  through the camera (the boot's own copy of the mounting; its numbers in
+  [CAMERA_PARAMS.md](CAMERA_PARAMS.md)) and the pose and pitch: the camera's distance
+  to its front edge and its width; camera only.
+  `db.ts`: `detect_runs` and `detections` in DuckDB; a new run on a snapshot replaces
+  the old. **Objects are not stored:** `objectsAt` works them out on every read
+  ([OBJECT_PLACING_PLAN.md](OBJECT_PLACING_PLAN.md), MVP): the boot's boxes up to the
+  snapshot, each with its snapshot's raw pose corrected by the PC's correction then
+  (`outlines.correction`), go to `link.ts` `objectsOf`, in snapshot order. Each box
+  joins the object whose point it fits (the gate: its bearing within the box's edges,
+  its range near the box's distance; never two boxes of one picture) or starts a new
+  one; the object's point is the least-squares fit of its boxes' middle rays and
+  distances, a stand (snapshots within 10 cm and 10°) counting once; its rectangle is
+  sized by the label (`labels.ts` `TYPICAL_SIZE`), its front edge square to the mean
+  view; sure when seen from two stands 20° apart, else maybe. Left out: doors,
+  doorways, persons, animals, boxes not on the floor. A new correction or calibration
+  moves every object without asking the model. `robot detect_save <n>
   --by=<name> '<json>'` saves boxes found elsewhere (an outside agent that looked at
   `robot camera n`), the JSON as `report_objects` takes it. `robot detect` saves
-  through the same `detectSave` (`api.ts`): checked, placed, saved; `model` is who
+  through the same `detectSave` (`api.ts`): checked, saved; `model` is who
   found them (`--by`), and an outside agent leaves prompt version, thinking, seconds,
   turns and the conversation null (a program may send them in the JSON). The CLI
-  passes `--name=value` flags as `?name=value`. `robot objects [n]` reads them
-  back (`--transcript`: the conversation). `npm run place-objects` places every
-  saved box again with its boot's mounting (`-- --from-file [<boot>]` first gives the
-  boot, or every boot, today's `mounting.json`: after a calibration). The page draws the boxes on the camera
-  picture and the shapes on the map (`/api/snapshots/<boot>/<sequence>/objects`;
-  `?snapshot=<n>` opens a snapshot).
+  passes `--name=value` flags as `?name=value`. `robot objects [n]` gives snapshot
+  n's run and boxes and the boot's objects up to n (`--transcript`: the
+  conversation). The page draws the shown snapshot's boxes on the camera picture and
+  one rectangle per object on the map as it comes, without correcting it again
+  (`/api/snapshots/<boot>/<sequence>/objects`; `?snapshot=<n>` opens a snapshot).
 - **The page without the robot:** `npm run fakerobot -- <boot>` connects to a
   server as the robot does and speaks the wire: it replays the stored boot's
   messages (moves, frames, imu batches, statuses, snapshots, in the order they came; `--speed=`),

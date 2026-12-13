@@ -10,7 +10,8 @@
 //                                          edges as coloured lines, the pose correction then, and the
 //                                          robot, its path and the snapshots placed by the corrected pose
 //   GET /api/snapshots/<boot>/<sequence>/objects  what robot detect found in its picture, and the boot's
-//                                          objects on the map up to it (objects/api.ts)
+//                                          objects on the map up to it, worked out from the boxes in the
+//                                          corrected map frame (objects/db.ts pageObjects): drawn as they are
 //   GET /camera/<boot>/<sequence>.png           the camera picture (its file: camera/<boot's folder>/)
 //   GET /api/mounting?boot=<id>            where the sensors sat for that boot: its own copy (boot.ts); without a
 //                                          boot (or one the store doesn't know), the file now (common/mounting.json)
@@ -153,7 +154,7 @@ export async function handleSnapshotApi(req: http.IncomingMessage, res: http.Ser
       const boot = one[1], sequence = Number(one[2]);
       const body = one[3] === "/map" ? pageMap(await cellMapAt(store, maps, boot, sequence))
         : one[3] === "/outline" ? pageOutline(await outlines.at(boot, sequence))
-        : one[3] === "/objects" ? await pageObjects(store, boot, sequence)
+        : one[3] === "/objects" ? await pageObjects(store, outlines, boot, sequence)
         : await snapshotForPage(store, maps, boot, sequence);
       if (body) send(200, body); else send(404, { error: "no such snapshot" });
       return true;

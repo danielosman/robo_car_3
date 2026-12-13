@@ -342,30 +342,37 @@ prints `c` (camera blocks) and `o` / `k` (movement backgrounds) are gone: `robot
 camera` gives the picture; the backgrounds can't be seen any more. On USB, type the
 robot's own words (`drive 50`, `snap`).
 
-**Objects from the camera** (17 Oct; no robot needed: the model server on :8080
-(llama.cpp's router with `gemma-4-26b`, or `MODEL` in `pc/robot/.env`), `npm start` in `pc/robot/`, the page open;
-`./robot` in `pc/robot/`, on the newest boot, 7a587226). Paste the terminal:
+**Objects from the camera** (17 Oct, objects on the map 13 Dec; no robot needed: the
+model server on :8080 (llama.cpp's router with `gemma-4-31b`, or `MODEL` in
+`pc/robot/.env`), `npm start` in `pc/robot/`, the page open; `./robot` in `pc/robot/`, on
+the newest boot). Paste the terminal:
 1. `robot detect 31`: after ~15 s (longer the first time: the model loads)
-   `"result": "ok"` and the objects: the pouf as `object`, `floor` `floor`, a
-   `distance` and a `shape`; the sofa maybe `too_far` (its front doesn't touch the
-   floor). The page's log says `detect 31: N objects`.
-2. Open http://127.0.0.1:8081/?snapshot=31: the boxes on the camera picture (the
-   bottom edge thicker, label, confidence and distance on top), the shapes on the map in the
-   same colours, the camera's view as a dotted triangle. "objects" hides them.
-3. `robot detect 31 --no-thinking`: ~1 s; it replaces the first run (`robot objects
-   31` says `"thinking": false`). `robot objects 31 --transcript`: the conversation.
-4. A few more snapshots, one at a time (e.g. 19, 49, 61, 85), each looked at on the
-   page: near objects (under ~1 m) should land close to the ToF's points on the
-   map; far ones can be off a lot (the model's bottom edge; OBJECTS_PLAN.md).
-5. After a change of the camera's numbers in `common/mounting.json`: `npm run
-   place-objects` places the saved boxes again (all boots: the ones from before the
-   PCB was lifted then come out wrong).
+   `"result": "ok"` and the boxes: label, `floor` `floor` and a `distance` each; far
+   ones maybe `too_far`. Gemma gets the picture enlarged 4.8× (768 × 576). The page's
+   log says `detect 31: N objects`.
+2. `robot detect_all`: detect without thinking on every snapshot of the newest boot
+   that has none yet, one line each (~8 s a snapshot: 195 take ~25 min), then
+   `{"boot": …, "ran": …, "failed": …, "objects": …}`. `--from=n` starts at n. A
+   snapshot that failed (the model server busy) has no run: `robot detect_all` again
+   runs only those.
+3. `robot objects 31`: snapshot 31's run and boxes, then the boot's objects up to it:
+   one per real thing, worked out from all the boxes (each joins the object it fits),
+   with its centre, size, `sure` or `maybe`, and its snapshots; `labels` counts them.
+   The first read of a boot takes ~40 s (its outline map is built).
+4. Open http://127.0.0.1:8081/?snapshot=31: the boxes on the camera picture (the
+   bottom edge thicker, label, confidence and distance on top); on the map one
+   rectangle per object in its label's colour, dashed if `maybe`, brighter if seen in
+   this snapshot; the camera's view as a dotted triangle. "objects" hides them. Step
+   through the snapshots: an object stays in one place.
+5. `robot detect 31 --no-thinking`: it replaces the first run (`robot objects 31`
+   says `"thinking": false` in its `run`). `robot objects 31 --transcript`: the
+   conversation.
 6. Boxes from an outside agent (18 Oct): `robot camera 31` gives the picture's file;
    look at it, then `robot detect_save 31 --by=claude-code '{"objects":[{"label":
    "object","bbox":[500,300,800,600],"confidence":80}]}'`. The answer looks like
    `robot detect`'s; `robot objects 31` says `"model": "claude-code"` and `null` for
-   `thinking`, `seconds`, `turns`; the page shows `by claude-code`. A wrong label
-   answers what to fix and saves nothing.
+   `thinking`, `seconds`, `turns` in its `run`; the page shows `by claude-code`. A
+   wrong label answers what to fix and saves nothing.
 
 **Steering through the API** (14 Oct; both Picos flashed: the link version went up;
 battery on, WiFi, `npm start` in `pc/robot/` restarted, the page open; `./robot` in

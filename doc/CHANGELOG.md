@@ -5,6 +5,95 @@ dropped, and how things were fixed. Only history: how things are now is in
 [ARCHITECTURE.md](ARCHITECTURE.md), what is left in [TODO.md](TODO.md). Links in
 older entries point to the plans of their day, now in [archive/](archive/).
 
+## 13 Dec 2026: M4, Daniel's look at the objects (doc/OBJECT_PLACING_PLAN.md)
+
+- **Daniel on the test page:** good for an MVP. Wrong: several rectangles for the dining
+  table; a doorway in 191 that is a false box (a doorway there is much bigger than the
+  box), and in 174 one beside the real door, ~20 cm wide; in 181-182 a second object over
+  the chair. Worst for later obstacles: false objects, and rectangles over free floor.
+  His ideas: give the model the box's real size; don't keep objects apart by their names.
+- **Looked at in the data:** the names never kept boxes apart (linking is by place); 181's
+  two boxes for one chair became two objects by the "two boxes of one picture" rule. The
+  model never said chair round the dining table (8 "table" objects). Free floor under
+  each rectangle (`vlm_lab/free.ts 195`): chairs and tables 75-94 % (as expected: legs
+  only); but the cardboard box 94 % and 73 % (its two copies 15 and 36 cm from the ToF's
+  hits, drawn 45 cm deep for a ~25 cm box), the shelf 96 %. One-stand objects are mostly
+  unknown floor or 5 cm slivers.
+- **Agreed:** fixes before "After the MVP"; free floor alone never deletes an object.
+  The test data kept in `pc/robot/recordings/object_mvp_13dec/` (not in git).
+- **The plan's fixes, reviewed by a fresh reviewer** (who ran the rules over every box of
+  the boot): dropping boxes whose width can't be their label's would have dropped 48
+  (table 18, object 21, chair 4, cabinet 3, sofa 2), mostly 3-12 cm chair and table legs,
+  and the pouf called sofa (55 cm): so the size is now only shown (M5). "Two boxes on one
+  object" joined only one pair in the boot (a plant and a table at 2.7 m) and not 181's
+  (side by side, not overlapping): dropped; 181's 4 cm sliver is a leg box, made small by
+  depth from width (M6). The ToF snap moves only along the view (a grown rectangle took
+  in wall cells). A second reviewer: with the ±20 cm band, wide objects (sofas, a
+  cabinet) have cells all across it, so the snap takes the nearest face's median, not
+  the nearest cell; and a rough miss count showed real objects missed from 4-6 stands
+  (only 1 of 30 objects would go by the first rule, a rolled chair never), so M8 now
+  counts and shows misses, and the "gone" rule is chosen from those counts with Daniel.
+  Result: M5-M8 (size shown, depth from width, solid things onto the ToF, misses). The
+  research log moved here from the plan.
+
+## 13 Dec 2026: objects on the map, the MVP's M1-M3 (doc/OBJECT_PLACING_PLAN.md)
+
+- **M1, detect on the enlarged picture:** Gemma gets the picture enlarged 4.8× (768 ×
+  576, nearest neighbour, `session.ts` `enlarged()`, done inside `detectObjects`); Qwen
+  the raw one. Prompt version 7 (same text). New `robot detect_all [--from=n]`: every
+  snapshot of the newest boot without a run, thinking off, one JSON line each as it ends
+  (a new `StreamedAnswer` in the command API, so the CLI never waits minutes for its
+  first byte), then the sum.
+  - **On boot `5f73eb67`** (test server, a copy of the database with only that boot):
+    195 snapshots, 298 boxes, about 8 s a snapshot (~20 min in all). 2 failed (the model
+    server timed out after 5 min, 158 and 160); `detect_all` again ran just those.
+  - **The 20 test snapshots:** 39 boxes (13 Dec's test: 38). The camera against the ToF
+    where it hits the box or the pouf: 2: 94/95 cm, 105: 52/56, 112: 94/89, 132: 83/90,
+    172: 95/102, 101: 96/92, 104: 49/56, 118: 63/61: **4.6 cm** on average (goal ~6).
+    The pouf is called box, sofa and cabinet; the plant pot object.
+  - **Review:** one unexpected error (a missing picture file) stopped the whole batch,
+    and no test checked that Gemma really gets the enlarged picture. Fixed: every error
+    is counted as a failed snapshot; the session enlarges, and a test checks the
+    picture sent (768 × 576 for Gemma, 160 × 120 for Qwen). Left: `detect_all` skips any
+    snapshot with a run, also an old raw-picture one (fine for this boot: it had none).
+- **M2, objects from boxes:** `objects/link.ts` `objectsOf`, pure, with tests (a chair
+  seen from 3 stands with 2° and 10 cm pose error within 10 cm: 2.4 cm; two boxes of one
+  picture never join; a box 1 m aside starts a new object; a stand of 5 counts as one of
+  1). `labels.ts` `TYPICAL_SIZE`. Two choices beyond the plan's words: the gate's depth
+  is the rectangle's (the middle of `TYPICAL_SIZE`), not `DEPTH_M`; the mean viewing
+  direction weighs each camera by its stand, so a stand counts once there too.
+  - **Review:** a box cut by the picture's bottom (`cut_off`) used its "at most"
+    distance as a true one. Fixed: it counts only when the object would be further. The
+    tests now also cover stands' 10 cm / 10° limits, the label vote and the cut box.
+    Left: `DEPTH_M` (place.ts) and `TYPICAL_SIZE` disagree (box 30 / 45 cm deep,
+    object 20 / 52 cm); the file name sits beside `src/link.ts`.
+  - **On boot `5f73eb67` at snapshot 195:** 30 objects from 240 placed boxes (58 left
+    out: doors, persons, not on the floor): table 8, object 11, cabinet 5, sofa 2, box 2,
+    shelf 1, plant 1; 24 sure, 6 maybe. **131 boxes had several objects in their gate**:
+    the gate is wide for far boxes (the distance doubt is 0.1 × d², 3 doubts: 2.7 m at
+    3 m).
+  - **The judging list:** the cardboard box: 2 objects, 36 cm apart (7 and 9 boxes); the
+    office chair: 2 (an "object" and a "cabinet", ~22 cm apart); the pouf: 1 (called
+    sofa, so drawn 150 cm wide); the plant pot: 1. Round the dining table: 8 "table"
+    objects; no box was ever called chair.
+- **M3, show them:** objects are worked out on every read (`db.ts` `objectsAt`, the
+  boot's boxes up to the snapshot, each pose raw odometry corrected by the outline map's
+  correction then); nothing about them is stored. `map_objects`, `object_detections`,
+  `place_again.ts` and `npm run place-objects` are gone. `robot objects [n]` gives the
+  snapshot's run and boxes, the objects (id, label, centre, size, angle, sure or
+  maybe, stands, snapshots), the count per label and `several_in_gate`. The page draws
+  one rectangle per object as it comes (no second correction), dashed if maybe.
+  - **Review:** the page drew no boxes on the picture (it read the old fields), and
+    each step took ~4 s (one correction lookup per box). Fixed: boxes read from `bbox`;
+    one outline map read per request (0.07 s a step now; the first read of a boot ~35 s,
+    the map's build); the page shows the snapshot first and the objects when they come.
+    A test checks two snapshots' boxes joined and the correction applied once.
+  - **Checked on the test server:** the page at 195 and 105 (screenshots): one
+    rectangle per object, the boxes on the picture; `robot detect`, `detect_save` and
+    the help texts work.
+  - **Left:** with `place-objects --from-file` gone, nothing gives a boot today's
+    `mounting.json` after a calibration.
+
 ## 13 Dec 2026: the object placing plan agreed (MVP)
 
 - `doc/OBJECT_PLACING_PLAN.md`: one rectangle per real object on the map (a chair round
@@ -17,6 +106,121 @@ older entries point to the plans of their day, now in [archive/](archive/).
   fuse, views_of_area, the map drawn for a model), with a README.
 - The tests' raw results and the dead-end scripts: `pc/robot/recordings/object_tests_13dec/`
   (not in git).
+
+## 13 Dec 2026: the object placing plan's research log (moved from the plan)
+
+Written during the planning (13 Dec), moved here when the plan was agreed. Scripts,
+prompts, results and pictures: `pc/robot/recordings/object_tests_13dec/` (not in git).
+Full numbers: the entry below, "tests for placing objects once".
+
+**Round 1: the phases tried on Gemma 4 31B, thinking off**
+
+- **Set-up:** a test server (port 8091) on a copy of the database; boot `5f73eb67`;
+  corrected poses from the outline maps.
+- **Worked:**
+  - Detect and place with the corrected pose (it matches the map's own robot pose).
+  - Sizes catch wrong labels: the "box" 36 cm tall is the pouf.
+  - The ToF inside the box gives the distance where it hits the object.
+  - Same-or-not from zoomed crops: 8 of 9 right.
+  - Fusing the box's 7 sightings: rays within 3-10 cm of one point (agreement only).
+  - A fit to the cell map by code.
+- **Didn't work:**
+  - The model fixing its own box: it names the problem, rarely changes the numbers, as
+    often worse as better. A zoomed crop didn't help.
+  - Picking the bottom edge from lines 2-3 px apart: chance.
+  - Picking a placement on the cell map, counting its squares: too rough (it chose a
+    rectangle on free floor, "covers the black cells").
+  - The ToF in the box as a plain fact: misleads when something stands in front.
+
+**Round 2: `views_of_area` by code**
+
+- The snapshots whose camera saw the box's fused place: 10, the box in every one; 2 of
+  them (13, 96) never run through detect; 5 views blocked by the table's legs left out.
+
+**Round 3: the picture size (research agent, then measured)**
+
+- **Gemma 4 on llama.cpp** fits a picture to a token budget (patches of 16 px pooled
+  3 × 3: one token per 48 × 48 px). It enlarges a small picture only up to its minimum.
+- **Measured image tokens:** 160 × 120: 80; 640 × 480: 130; 768 × 576: 192; 960 × 720:
+  300. 768 × 576 is an exact 48 px grid, so it passes through unchanged.
+- **Detection at 4.8× (20 snapshots):** the box distances against the ToF: errors 9, 15,
+  9, 15, 12, 4 cm before, 3, 5, 8, 8, 7, 1 cm after. Found now: the pouf in 115, the plant
+  pot in 146. Lost: the chair in 87. The sofa in 192: 347 → 103 cm (ToF 109).
+- **6× (960 × 720, 300 tokens) against 4.8×:** mean distance error against the ToF over
+  the 8 objects it hits: raw 7.8 cm, 4.8× 4.8 cm, 6× 5.0 cm. Both find 38 objects in the
+  20 pictures (raw 32), but not the same ones (6× found the pouf in 119, lost it in 128).
+  4.8× kept: fewer tokens, no server flag.
+- **Cropping:** gives the object more tokens but adds no pixels; it didn't help the box
+  check. Not used for now; zoomed crops stay for matching, where they worked.
+- **For Qwen VL later:** llama.cpp asks for `--image-min-tokens 1024` for its boxes.
+- Sources: Gemma vision docs, the HF Gemma 4 processor, llama.cpp `tools/mtmd`
+  (links in the CHANGELOG).
+
+**Round 4: the first review's points tested**
+
+- **Odometry against corrected poses** for the box's fusion: odometry 2-9 cm, corrected
+  3-10 cm. Agreement only (see phase 5), so it decides nothing.
+- **Thin objects:** the office chair, 7 sightings, camera distances only: rays within
+  0-15 cm of one point; single placements scatter 53 cm. Agreement only, and the chair
+  rolls, so its sightings may span more than one place. With the ToF allowed, the wall
+  behind pulled the point 31 cm: the ToF rule had to change (phase 2).
+
+**Round 5: the expert review, and the lab saved**
+
+- A second fresh reviewer read the plan as an expert and wrote "How an expert would
+  approach this". Its corrections to the log were taken: the fusion numbers are
+  agreement, not accuracy; the direction's accuracy is not measured; detect runs are kept,
+  not replaced.
+- The useful scripts are now in `pc/robot/vlm_lab/` (README there): image tokens, detect
+  at any size, match, fuse, `views_of_area`, the map picture for a model. The dead ends
+  (the box fix, the line picker, the map pick) stay only in
+  `recordings/object_tests_13dec/`.
+
+**Round 6: draft 4**
+
+- Daniel (13 Dec): chair-like objects (one rectangle around all the legs) are the main
+  case, not later; the plan must be enough for a fresh worker; the expert section is a
+  second opinion only.
+- Draft 4 adds the files, tables, algorithms with their numbers, prompts and tools,
+  steps with "done when". `vlm_lab/prompts/check_draft.md` holds the old box-review
+  prompt as a start for the check's prompt.
+
+**Round 7: draft 5 (the MVP)**
+
+- A fresh reviewer went through draft 4 as a fresh worker would: storage, the page and
+  linking would have made it guess (one run per snapshot is the table's key; the page
+  would have corrected objects twice; re-linking undefined; no recipe for the enlarged
+  picture in the server; "done when" not checkable; the dining chairs missing from the
+  judging list). All taken in.
+- It proposed the MVP: code-only linking worked out on read, nothing new stored, the
+  tested point fit; judged against Daniel's drawing of 12 Dec. Taken in as the first
+  version, waiting for Daniel's yes.
+
+**Round 8: judged on the page**
+
+- Daniel (13 Dec): `room_outline_12dec.svg` is wrong in some details (the second plant,
+  the second door); he judges the objects on the page. M4 changed to that; the drawing
+  is only a rough first guess.
+
+**Round 9: sizes as feedback (Daniel's questions)**
+
+- Already tested in round 1: the box check got the sizes its box implies, a typical size
+  and the ToF. It used them for meaning ("too narrow for a table", "a 12 cm tall table is
+  impossible", a shadow rejected), not to fix the box. Not measured: how much the facts
+  helped against no facts (that run was stopped early).
+- New, not tested: the two-distances question ("After the MVP", 1).
+
+**Round 10: how every step ends**
+
+- Daniel asked whether the plan says to test and review every step before going on. It
+  said so only once, in general. Now "For the fresh worker" says how every step ends
+  (tests, a check on real data, a fresh reviewer, the docs) and that the next step waits;
+  M2 and M3 got their "done when"; M4 waits for Daniel's verdict.
+
+**Round 11: the MVP agreed**
+
+- Daniel (13 Dec): yes to the MVP; the plan committed. Next session: a fresh worker
+  builds M1-M3 from this file.
 
 ## 13 Dec 2026: tests for placing objects once (doc/OBJECT_PLACING_PLAN.md)
 

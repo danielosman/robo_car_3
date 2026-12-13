@@ -2,10 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Chat, ChatMessage, ChatReply } from "./model.ts";
-import { detectObjects, promptFor } from "./session.ts";
+import { ENLARGED, detectObjects, enlarged, promptFor } from "./session.ts";
+import { grayPng, readGrayPng } from "../snapshot.ts";
 import { LABELS } from "./labels.ts";
 
-const PNG = Buffer.from("not really a png");
+const PNG = grayPng(160, 120, Buffer.alloc(160 * 120, 7));  // the camera's picture
 const GEMMA = promptFor("gemma-4-26b"), QWEN = promptFor("qwen-3.8-27b");
 
 // A model that answers from a script: each entry a tool call's objects, or text (no call).
@@ -94,4 +95,30 @@ test("a wrong Qwen box gets a correction that doesn't name the order", async () 
   assert.match(lastTool(seen[1]), /its left left of its right/);
   assert.doesNotMatch(lastTool(seen[1]), /ymin|xmin/);
   assert.match(lastTool(seen[2]), /inside the picture \(160 × 120 pixels\)/);
+});
+
+test("Gemma gets the picture enlarged to 768 × 576 by nearest neighbour; Qwen the raw one", () => {
+  assert.equal(GEMMA.enlarge, true);
+  assert.equal(QWEN.enlarge, false);
+  const pixels = Buffer.alloc(160 * 120);
+  for (let y = 0; y < 120; y++) for (let x = 0; x < 160; x++) pixels[y * 160 + x] = (x + 3 * y) % 256;
+  const big = readGrayPng(enlarged(grayPng(160, 120, pixels)));
+  assert.deepEqual([big.width, big.height], [ENLARGED.width, ENLARGED.height]);
+  for (const [x, y] of [[0, 0], [4, 4], [5, 5], [767, 575], [400, 300]]) {
+    assert.equal(big.pixels[y * 768 + x], pixels[Math.floor(y * 120 / 576) * 160 + Math.floor(x * 160 / 768)], `${x}, ${y}`);
+  }
+  assert.equal(big.pixels[4], pixels[0]);   // columns 0-4 are source column 0, 5-9 column 1 (4.8 each)
+  assert.equal(big.pixels[5], pixels[1]);
+});
+
+test("the picture sent: Gemma's enlarged to 768 × 576, Qwen's as it is", async () => {
+  const sent = async (prompt: typeof GEMMA) => {
+    const { chat, seen } = scripted([[]]);
+    await detectObjects(chat, PNG, { thinking: false, reasoningBudget: null, prompt });
+    const url = (seen[0][1].content as { type: string; image_url?: { url: string } }[])[1].image_url!.url;
+    const p = readGrayPng(Buffer.from(url.replace("data:image/png;base64,", ""), "base64"));
+    return [p.width, p.height];
+  };
+  assert.deepEqual(await sent(GEMMA), [768, 576]);
+  assert.deepEqual(await sent(QWEN), [160, 120]);
 });

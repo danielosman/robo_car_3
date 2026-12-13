@@ -5,12 +5,14 @@
 // the live map sends the robot there. Every steering command goes to the command API
 // (POST /api/robot/<command>, doc/CLI_API_PLAN.md), into the queue the CLI's go into;
 // the answers come back in the log, which shows everyone's.
-// The objects robot detect found (doc/OBJECTS_PLAN.md): the boxes on the camera picture,
-// the shapes on the map (the boot's, up to the snapshot shown; this snapshot's brighter).
+// The objects robot detect found (doc/OBJECT_PLACING_PLAN.md): the shown snapshot's boxes
+// on the camera picture; on the map one rectangle per object, worked out by the server
+// from the boot's boxes up to the snapshot shown (objects/link.ts), each box placed by its
+// own snapshot's correction, so drawn as it comes; those seen in this snapshot brighter.
 // The PC's outline map (doc/OUTLINE_MAP_PLAN.md) over the cell map or alone, a colour a
 // band. The robot, its path, the snapshots, the ToF readings and the objects are drawn where the PC's
 // walls corrected them to (the correction of the snapshot shown; the server sends the live
-// pose as raw odometry); a click to steer goes as the map's place: the server turns it
+// pose as raw odometry; the objects come placed); a click to steer goes as the map's place: the server turns it
 // into the robot's frame (api/corrections.ts).
 // Map frame: x forward at power-up, y left; drawn with x up and y to the left, as
 // the robot's `m` prints it.
@@ -202,17 +204,14 @@ function draw() {
   }
 }
 
-// The shape's corners in the map frame (objects/place.ts corners()): a line's two ends, a rectangle's four.
+// An object's rectangle in the map frame (objects/link.ts): its four corners.
 function objectCorners(o) {
-  if (o.kind === null) return [];
   const ex = Math.cos(o.angle) * o.width / 2, ey = Math.sin(o.angle) * o.width / 2;
-  if (o.kind === "line") return [[o.cx - ex, o.cy - ey], [o.cx + ex, o.cy + ey]];
   const nx = Math.sin(o.angle) * o.depth / 2, ny = -Math.cos(o.angle) * o.depth / 2;
   return [[o.cx - ex - nx, o.cy - ey - ny], [o.cx + ex - nx, o.cy + ey - ny], [o.cx + ex + nx, o.cy + ey + ny], [o.cx - ex + nx, o.cy - ey + ny]];
 }
 
-// The camera's view from the snapshot shown (3 m), and the objects placed so far: this
-// snapshot's solid, older ones dimmer; cut off (at most this far) dashed.
+// The camera's view from the snapshot shown (3 m), and the objects up to it.
 function drawObjects() {
   if (!$("showobjects").checked) return;
   const dpr = window.devicePixelRatio || 1, s = detail?.snapshot;
@@ -228,23 +227,23 @@ function drawObjects() {
     ctx.stroke();
     ctx.setLineDash([]);
   }
+  // One rectangle per object, in the corrected map frame already (objects/db.ts): drawn as
+  // it comes. Seen in the snapshot shown: solid, with its label; maybe (seen from one side
+  // only): dashed.
   for (const o of objects?.map ?? []) {
-    // Each object by the correction of the snapshot it was placed at: things placed stay where they were put.
-    const c = outline?.snapshots.find(s => s.sequence === o.sequence)?.correction;
-    const pts = objectCorners(o).map(([x, y]) => { const p = corrected({ x, y }, c); return [p.x, p.y]; });
-    if (!pts.length) continue;
-    const here = o.sequence === Number(s?.sequence), color = LABEL_COLORS[o.label] ?? "#fff";
-    ctx.globalAlpha = here ? 1 : 0.45;
+    const pts = objectCorners(o);
+    const here = o.sightings.some(v => v.sequence === Number(s?.sequence)), color = LABEL_COLORS[o.label] ?? "#fff";
+    ctx.globalAlpha = here ? 1 : 0.55;
     ctx.strokeStyle = color;
-    ctx.lineWidth = (o.kind === "line" ? 3 : 2) * dpr;
-    ctx.setLineDash(o.floor === "cut_off" ? [5 * dpr, 4 * dpr] : []);
+    ctx.lineWidth = 2 * dpr;
+    ctx.setLineDash(o.sure ? [] : [5 * dpr, 4 * dpr]);
     ctx.beginPath();
     for (const [x, y] of pts) ctx.lineTo(...toScreen(x, y));
-    if (o.kind === "rect") { ctx.closePath(); ctx.fillStyle = color + "33"; ctx.fill(); }
+    ctx.closePath(); ctx.fillStyle = color + "33"; ctx.fill();
     ctx.stroke();
     ctx.setLineDash([]);
     if (here) {
-      const at = corrected({ x: o.cx, y: o.cy }, c), [px, py] = toScreen(at.x, at.y);
+      const [px, py] = toScreen(o.cx, o.cy);
       ctx.fillStyle = color;
       ctx.font = `${11 * dpr}px system-ui, sans-serif`;
       ctx.textAlign = "center";
@@ -399,14 +398,15 @@ function showSnapshot() {
 // edge, which places the object, thicker; dashed when it wasn't placed on the floor.
 function drawBoxes(c, w, h) {
   const here = objects?.here ?? [], run = objects?.run;
-  $("objinfo").textContent = !run ? `no objects: robot detect ${detail?.snapshot?.sequence ?? ""}`
+  $("objinfo").textContent = objects === null ? "objects: working them out…" : !run ? `no objects: robot detect ${detail?.snapshot?.sequence ?? ""}`
     : run.result !== "ok" ? `detect failed: ${run.why}`
     : run.seconds === null ? `${here.length} objects · by ${run.model} · ${run.ran_at}`  // detect_save from outside
     : `${here.length} objects · ${run.model}${run.thinking ? "" : " (no thinking)"} · ${run.seconds} s · ${run.ran_at}`;
   if (!$("showobjects").checked) return;
   c.font = "11px system-ui, sans-serif";
   for (const o of here) {
-    const x = o.xmin / 1000 * w, y = o.ymin / 1000 * h, bw = (o.xmax - o.xmin) / 1000 * w, bh = (o.ymax - o.ymin) / 1000 * h;
+    const [ymin, xmin, ymax, xmax] = o.bbox;  // y first on 0-1000 (objects/labels.ts)
+    const x = xmin / 1000 * w, y = ymin / 1000 * h, bw = (xmax - xmin) / 1000 * w, bh = (ymax - ymin) / 1000 * h;
     const color = LABEL_COLORS[o.label] ?? "#fff";
     c.strokeStyle = color;
     c.setLineDash(o.floor === "floor" ? [] : [4, 3]);
@@ -492,7 +492,7 @@ async function loadSnapshots(b) {
 // together: the cells are placed by the outline's correction). The first read of a boot's
 // outline after a server start replays the boot (~35 s for a long run); until it comes the
 // map shows the last one, and the new snapshot's ToF dots and robot are placed by its
-// correction. An answer for a snapshot (or boot) no longer shown is dropped.
+// correction; the objects come when the server has worked them out. An answer for a snapshot (or boot) no longer shown is dropped.
 let loading = 0;
 async function select(i) {
   if (!snapshots.length) return;
@@ -504,13 +504,16 @@ async function select(i) {
     .finally(() => { if (current()) { building = false; showHud(); } });
   building = true;
   showHud();
-  const [d, o] = await Promise.all([getJson(at), getJson(`${at}/objects`)]);
+  // The objects come when the server has worked them out (it needs the outline map too).
+  const found = getJson(`${at}/objects`).catch(err => { toast(`no objects: ${err.message}`); return null; });
+  const d = await getJson(at);
   if (!current()) return;
   detail = d;
-  objects = o;
+  objects = null;
   if (follow) centre();
   showSnapshot();
   draw();
+  void found.then(o => { if (current()) { objects = o; showSnapshot(); draw(); } });
   const [m, l] = await map;
   if (!current()) return;
   mapView = m;

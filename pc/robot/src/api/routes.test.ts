@@ -307,7 +307,7 @@ function fakeModel(): Chat {
     function: { name: "report_objects", arguments: JSON.stringify({ objects: answers.shift() }) } }] } });
 }
 
-test("detect and objects: placed, saved, read back, replaced on a second run", { skip }, async () => {
+test("detect and objects: saved, read back, replaced on a second run; the objects worked out from the boxes", { skip }, async () => {
   const { post, done } = await setUp(fakeModel());
   try {
     const r = await post("detect", "1");
@@ -319,31 +319,37 @@ test("detect and objects: placed, saved, read back, replaced on a second run", {
     assert.deepEqual(d.objects[0].bbox, [300, 400, 617, 600]);
     assert.equal(d.objects[0].confidence, 85);
     assert.equal(d.objects[0].floor, "floor");
-    assert.equal(d.objects[0].shape.kind, "rect");
+    assert.equal(d.objects[0].shape, undefined, "no shape per box: objects are worked out from all the boxes");
     assert.ok(d.objects[0].distance > 50 && d.objects[0].distance < 200, `${d.objects[0].distance}`); // the row 1 m ahead when level; the test pose has some pitch
     const o = JSON.parse((await post("objects", "1")).text);
-    assert.equal(o.model, "gemma-fake");
-    assert.equal(o.thinking, true);
-    assert.deepEqual(o.objects, d.objects);
+    assert.equal(o.run.model, "gemma-fake");
+    assert.equal(o.run.thinking, true);
+    assert.equal(o.run.prompt_version, 7);
+    assert.deepEqual(o.boxes, d.objects);
+    assert.equal(o.objects.length, 1, "one object on the map from the chair's box");
+    assert.deepEqual([o.objects[0].id, o.objects[0].label, o.objects[0].how, o.objects[0].snapshots], [1, "chair", "maybe", [1]]);
+    assert.deepEqual([o.labels, o.several_in_gate], [{ chair: 1 }, 0]);
     const t = JSON.parse((await post("objects", "1", "?transcript")).text);
     assert.equal(t.transcript[0].role, "system");
     assert.equal(t.transcript.at(-2).reasoning, "looked");
     const again = JSON.parse((await post("detect", "1", "?nothinking")).text);
     assert.deepEqual(again.objects.map((x: { label: string }) => x.label), ["doorway"]);
     const after = JSON.parse((await post("objects", "1")).text);
-    assert.equal(after.thinking, false);
-    assert.equal(after.reasoning_budget, null);
-    assert.equal(after.objects.length, 1);
+    assert.equal(after.run.thinking, false);
+    assert.equal(after.run.reasoning_budget, null);
+    assert.equal(after.boxes.length, 1);
+    assert.deepEqual(after.objects, [], "the run replaced: the chair gone; a doorway is no object");
     assert.equal((await post("detect", "1", "?nothinking&reasoningbudget=500")).status, 400);
     assert.equal((await post("detect", "1", "?reasoningbudget=lots")).status, 400);
     assert.equal((await post("detect", "1", "?reasoningbudget=500")).status, 200);
-    assert.equal(JSON.parse((await post("objects", "1")).text).reasoning_budget, 500);
+    assert.equal(JSON.parse((await post("objects", "1")).text).run.reasoning_budget, 500);
     assert.deepEqual(budgets, [null, null, 500]);  // REASONING_BUDGET unset in tests: no limit
-    assert.equal((await post("objects", "2")).status, 404);
+    const none = JSON.parse((await post("objects", "2")).text);
+    assert.deepEqual([none.run, none.boxes, none.objects.length], [null, [], 1], "snapshot 2: no run of its own; snapshot 1's box");
   } finally { await done(); }
 });
 
-test("detect_save: boxes from outside checked, placed, saved with who found them; wrong ones refused", { skip }, async () => {
+test("detect_save: boxes from outside checked, saved with who found them; wrong ones refused", { skip }, async () => {
   const { post, done } = await setUp();
   try {
     const chair = { label: "chair", bbox: [300, 400, 617, 600], confidence: 85 };
@@ -353,12 +359,11 @@ test("detect_save: boxes from outside checked, placed, saved with who found them
     assert.equal(d.result, "ok");
     assert.equal(d.seconds, null);
     assert.deepEqual(d.objects[0].bbox, chair.bbox);
-    assert.equal(d.objects[0].shape.kind, "rect");
     const o = JSON.parse((await post("objects", "1")).text);
-    assert.equal(o.model, "claude-code");
-    assert.equal(o.thinking, null);
-    assert.equal(o.prompt_version, null);
-    assert.deepEqual(o.objects, d.objects);
+    assert.equal(o.run.model, "claude-code");
+    assert.equal(o.run.thinking, null);
+    assert.equal(o.run.prompt_version, null);
+    assert.deepEqual(o.boxes, d.objects);
     const t = await post("objects", "1", "?transcript");
     assert.equal(t.status, 404);
     assert.match(t.text, /saved by claude-code without a conversation/);
@@ -367,18 +372,59 @@ test("detect_save: boxes from outside checked, placed, saved with who found them
                                                                            seconds: 2.5, turns: 1, transcript: [{ role: "user", text: "hi" }] })}`)).text);
     assert.deepEqual(full.objects, []);
     const o2 = JSON.parse((await post("objects", "1")).text);
-    assert.equal(o2.model, "other");
-    assert.equal(o2.prompt_version, 5);
+    assert.equal(o2.run.model, "other");
+    assert.equal(o2.run.prompt_version, 5);
     assert.equal(JSON.parse((await post("objects", "1", "?transcript")).text).transcript[0].text, "hi");
     // Refused, nothing saved: what was there stays.
     const bad = await post("detect_save", `1 ${JSON.stringify({ objects: [{ label: "pouf", bbox: [0, 0, 10, 10], confidence: 50 }] })}`, "?by=x");
     assert.equal(bad.status, 400);
     assert.match(bad.text, /not saved; fix these:.*pouf/s);
-    assert.equal(JSON.parse((await post("objects", "1")).text).model, "other");
+    assert.equal(JSON.parse((await post("objects", "1")).text).run.model, "other");
     assert.equal((await post("detect_save", `1 {"objects":[]}`)).status, 400, "without --by");
     assert.equal((await post("detect_save", "1 {nope", "?by=x")).status, 400);
     assert.equal((await post("detect_save", `{"objects":[]}`, "?by=x")).status, 400, "without n");
     assert.equal((await post("detect_save", `9 {"objects":[]}`, "?by=x")).status, 404);
+  } finally { await done(); }
+});
+
+test("detect_all: each snapshot without a run, thinking off, one line each, then the sum", { skip }, async () => {
+  const boxes = [{ label: "chair", bbox: [300, 400, 617, 600], confidence: 85 }];
+  const thinking: boolean[] = [];
+  const chat: Chat = async (_m, _t, opts) => (thinking.push(opts.thinking), { reasoning: null, tokens: 1, message: { role: "assistant", content: "",
+    tool_calls: [{ id: "c1", type: "function", function: { name: "report_objects", arguments: JSON.stringify({ objects: boxes }) } }] } });
+  const { post, done, store, boot } = await setUp(chat);
+  try {
+    const all = (await store.query(`SELECT sequence FROM snapshots WHERE boot_id = '${boot.id}' AND image IS NOT NULL AND x IS NOT NULL ORDER BY sequence`))
+      .map(r => Number(r.sequence));
+    assert.ok(all.length >= 2, "the test needs two snapshots with a picture and a pose");
+    assert.equal((await post("detect_save", `${all[0]} {"objects":[]}`, "?by=x")).status, 200);  // has a run: left out
+    const r = await post("detect_all");
+    assert.equal(r.status, 200, r.text);
+    const lines = r.text.trim().split("\n").map(l => JSON.parse(l));
+    assert.deepEqual(lines.slice(0, -1), all.slice(1).map(n => ({ snapshot: n, result: "ok", objects: 1 })));
+    assert.deepEqual(lines.at(-1), { boot: boot.id, ran: all.length - 1, failed: 0, objects: all.length - 1 });
+    assert.ok(thinking.length === all.length - 1 && thinking.every(t => !t), "thinking off");
+    assert.equal(JSON.parse((await post("objects", String(all[1]))).text).run.prompt_version, 7);
+    assert.equal((await post("detect_all")).text.trim(), JSON.stringify({ boot: boot.id, ran: 0, failed: 0, objects: 0 }), "all done: nothing to run");
+    assert.equal((await post("detect_all", "", "?from=x")).status, 400);
+  } finally { await done(); }
+});
+
+test("detect_all --from=n starts at n; a snapshot that fails is counted, and the rest still run", { skip }, async () => {
+  const boxes = [{ label: "chair", bbox: [300, 400, 617, 600], confidence: 85 }];
+  const chat: Chat = async () => ({ reasoning: null, tokens: 1, message: { role: "assistant", content: "",
+    tool_calls: [{ id: "c1", type: "function", function: { name: "report_objects", arguments: JSON.stringify({ objects: boxes }) } }] } });
+  const { post, done, store, boot, directory } = await setUp(chat);
+  try {
+    const all = (await store.read(async c => (await c.runAndReadAll(`SELECT sequence, image FROM snapshots WHERE boot_id = $1 AND image IS NOT NULL
+      AND x IS NOT NULL ORDER BY sequence`, [boot.id])).getRowObjects())).map(r => ({ n: Number(r.sequence), image: String(r.image) }));
+    assert.ok(all.length >= 3, "the test needs three snapshots with a picture and a pose");
+    rmSync(path.join(directory, all[1].image));  // its picture file gone
+    const lines = (await post("detect_all", "", `?from=${all[1].n}`)).text.trim().split("\n").map(l => JSON.parse(l));
+    assert.deepEqual(lines.map(l => l.snapshot).slice(0, -1), all.slice(1).map(a => a.n), "from n on");
+    assert.equal(lines[0].result, "failed");
+    assert.match(lines[0].why, /ENOENT|no such file/);
+    assert.deepEqual(lines.at(-1), { boot: boot.id, ran: all.length - 1, failed: 1, objects: all.length - 2 });
   } finally { await done(); }
 });
 

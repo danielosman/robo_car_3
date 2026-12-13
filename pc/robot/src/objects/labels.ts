@@ -13,6 +13,24 @@ export const DEPTH_M: Record<Label, number | null> = {
   chair: 0.5, table: 0.8, sofa: 0.9, door: null, doorway: null, plant: 0.4, shelf: 0.35, cabinet: 0.45, box: 0.3, person: 0.3, animal: 0.3, object: 0.2,
 };
 
+// A typical size per label, cm, each [low, high] (doc/OBJECT_PLACING_PLAN.md, "Check"):
+// width along the front, depth, height. Doors and doorways are lines: no depth.
+export interface SizeRange { width: [number, number]; depth: [number, number] | null; height: [number, number] | null }
+export const TYPICAL_SIZE: Record<Label, SizeRange> = {
+  chair: { width: [40, 70], depth: [40, 70], height: [75, 110] },
+  table: { width: [60, 200], depth: [60, 100], height: [70, 80] },
+  sofa: { width: [150, 250], depth: [80, 100], height: [70, 90] },
+  door: { width: [70, 90], depth: null, height: null },
+  doorway: { width: [70, 90], depth: null, height: null },
+  plant: { width: [20, 80], depth: [20, 80], height: [30, 150] },
+  shelf: { width: [40, 120], depth: [25, 45], height: [30, 200] },
+  cabinet: { width: [40, 120], depth: [35, 60], height: [50, 200] },
+  box: { width: [10, 80], depth: [10, 80], height: [5, 80] },
+  person: { width: [30, 50], depth: [20, 40], height: [100, 190] },
+  animal: { width: [20, 80], depth: [10, 40], height: [20, 60] },
+  object: { width: [5, 100], depth: [5, 100], height: [5, 100] },
+};
+
 // THE BOX FORMAT, everywhere in the code and the database: [ymin, xmin, ymax, xmax],
 // Y FIRST, on a 0-1000 grid over the picture (0, 0 the top left, 1000, 1000 the bottom
 // right), whatever the picture's size in pixels. It is Gemma's own format, kept as it
