@@ -34,9 +34,9 @@ History: CHANGELOG, 12 and 13 Dec.
 
 ## Left
 
-1. **Furniture as shapes: the camera's objects** (decided, Daniel; long term). See
-   below and [OBJECTS_PLAN.md](OBJECTS_PLAN.md) (detection and placing are built).
-   The outline map gets no rule for thin legs. First: agree the steps with Daniel.
+1. **Furniture as shapes: the camera's objects** (decided, Daniel; long term). Its own
+   plan now: [OBJECT_PLACING_PLAN.md](OBJECT_PLACING_PLAN.md) (MVP agreed 13 Dec).
+   The outline map gets no rule for thin legs.
 
 ## The page's map after a server start
 

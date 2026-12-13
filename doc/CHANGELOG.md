@@ -5,6 +5,67 @@ dropped, and how things were fixed. Only history: how things are now is in
 [ARCHITECTURE.md](ARCHITECTURE.md), what is left in [TODO.md](TODO.md). Links in
 older entries point to the plans of their day, now in [archive/](archive/).
 
+## 13 Dec 2026: the object placing plan agreed (MVP)
+
+- `doc/OBJECT_PLACING_PLAN.md`: one rectangle per real object on the map (a chair round
+  all its legs), built from the camera's boxes. Two fresh reviews (an expert's view, kept
+  as a second opinion; a fresh-worker read that found 12 gaps, all fixed) and an MVP
+  proposed by the second: detect on the enlarged picture for a whole boot, objects joined
+  and placed by code on read, nothing new stored. Daniel: yes to the MVP; he judges it on
+  the page (not against `room_outline_12dec.svg`, wrong in some details).
+- `pc/robot/vlm_lab/`: the test scripts kept (image tokens, detect at any size, match,
+  fuse, views_of_area, the map drawn for a model), with a README.
+- The tests' raw results and the dead-end scripts: `pc/robot/recordings/object_tests_13dec/`
+  (not in git).
+
+## 13 Dec 2026: tests for placing objects once (doc/OBJECT_PLACING_PLAN.md)
+
+- **How:** boot `5f73eb67` (195 snapshots) on a test server with a copy of the database;
+  Gemma 4 31B on llama.cpp, thinking off, temperature 0; the PC's corrected poses.
+  Scratch scripts, not kept.
+- **Detect and place as built (49 snapshots):** 2-6 s a picture. The pouf was called
+  box, cabinet, sofa and object; the office chair often table. Missed: the pouf in 115
+  and 119, the plant pot in 146. Many bottom edges sit on the horizon (2-3 m, useless).
+  Drawn on the map, each object's sightings scatter: the box's within ~30 cm, far ones by
+  a metre or more.
+- **Sizes catch wrong labels:** the box in 112 is 36 cm tall by the camera: the pouf
+  (35.5 cm measured in October). The cardboard box comes out 10-15 cm tall everywhere.
+- **The camera against the ToF** where the ToF hits the object: 105: 55/56 cm; 112:
+  104/89; 132: 81/90; 172: 87/102; 2: 86/95.
+- **The model checks its own box (37 boxes):** it says "fix" for 26, but changes only 7
+  boxes; their distance against the ToF: 3 better, 1 worse. A zoomed crop instead of the
+  whole picture: 1 better, 2 worse. It keeps boxes the ToF contradicts ("the sensor
+  confirms", 104 against 89 cm). It names wrong labels well ("too narrow for a table").
+  The ToF in the box columns misleads it when something stands in front (the box before
+  the sofa in 2: "not a sofa").
+- **The bottom edge as numbered lines (14 boxes):** model's, ToF's, picture edges. Where
+  the lines are 2-3 px apart its pick looks like chance; far apart it mostly picks the
+  ToF's.
+- **The model picks a placement on the cell map:** wrong in the clear case (112: it chose
+  a rectangle on free floor, "covers the black cells"). Asked to count black squares in
+  a rectangle: 4 for ~9, 2 for ~0; distances read only to "about 100 cm".
+- **Same object or not, from zoomed crops (9 cases):** 8 right, including the pouf under
+  two labels and the chair labelled table. The miss: a box round only the chair's base,
+  far away.
+- **Fusing sightings:** the box's 7 sightings (direction tight, distance from the ToF or
+  the camera) in one least-squares fit: every ray within 3-10 cm of the fused point; the
+  single placements scatter 12 cm (rms).
+- **`views_of_area` by code:** for the box's fused place, 10 snapshots; the box in every
+  one, 2 never run through detect (13, 96); 5 views behind the table's legs left out.
+- **The picture size:** llama.cpp fits a Gemma 4 picture to a token budget (16 px patches
+  pooled 3 × 3) and enlarges a small one only to its minimum. Measured image tokens:
+  160 × 120: 80; 640 × 480: 130; 768 × 576: 192; 960 × 720: 300. Detection on 20
+  pictures, mean distance error against the ToF over 8 objects: raw 7.8 cm, 4.8× 4.8 cm,
+  6× 5.0 cm; objects found 32, 38, 38 (the pouf in 115 and the plant pot in 146 found).
+  Sources: [Gemma vision](https://gemma.ai/get-started/capabilities/vision/),
+  [HF Gemma 4 processor](https://github.com/huggingface/transformers/blob/main/src/transformers/models/gemma4/image_processing_gemma4.py),
+  [llama.cpp image tokens issue](https://github.com/ggml-org/llama.cpp/issues/21461),
+  [ViCrop](https://arxiv.org/abs/2502.17422) (crops help small subjects in big pictures).
+- **The review's points tested:** odometry poses made the box's rays meet a little
+  tighter than corrected ones (2-9 cm against 3-10). The office chair (7 sightings, camera
+  distances only): rays within 0-15 cm of one point, single placements scatter 53 cm;
+  with the ToF in its boxes (the wall behind) the point moved 31 cm.
+
 ## 13 Dec 2026: the 6° bend's cause found; the score checks the heading by the camera (no fix yet)
 
 - **How:** boot `5f73eb67` replayed from `recordings/score/5f73eb67.json` with the

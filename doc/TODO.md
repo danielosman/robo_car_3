@@ -15,10 +15,11 @@ so the count shows what to build first.
 
 As of 13 Dec 2026:
 
-1. **Furniture as shapes: the camera's objects as obstacles**
-   ([DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md](DRIFT_FIX_AND_CAMERA_CALIBRATION_PLAN.md),
-   [OBJECTS_PLAN.md](OBJECTS_PLAN.md)): first agree the steps with Daniel. The 6° bend
-   of 12 Dec is left as it is (WATCH_LIST.md).
+1. **Camera objects placed once on the map: build the MVP**
+   ([OBJECT_PLACING_PLAN.md](OBJECT_PLACING_PLAN.md), agreed 13 Dec): one rectangle per
+   real object (a chair round all its legs), M1-M3, then Daniel judges it on the page.
+   Using the rectangles as obstacles comes after. The 6° bend of 12 Dec is left as it is
+   (WATCH_LIST.md).
 2. **The README's other robot tests not run yet** ("Robot tests after the data-flow
    rework", and the older ones: "Snapshots and the viewer", "Go to a point", "The map
    follows the robot", "Thin legs on the map" steps 1-2 and 4, "A slow link" steps 2-3,
