@@ -1,9 +1,7 @@
 # Guard: the robot wakes the agent when something changes
 
-**State (24 Dec 2026):** runs on the robot. The ToF and the camera are tested and work
-([CHANGELOG.md](CHANGELOG.md), 24 Dec). The light sensor's reading was changed after that:
-**built and reviewed, not flashed yet, not run on the robot.** Next: the light
-test, "To do" below.
+**State (24 Dec 2026):** runs on the robot. The ToF, the camera and the light sensor are
+tested and work ([CHANGELOG.md](CHANGELOG.md), 24 Dec). Next: "To do" below.
 
 **Why:** guard the presents under the Christmas tree. The robot stands and watches; when
 something changes it wakes the agent, and the agent decides what to do.
@@ -48,6 +46,8 @@ rules were there before (`watch`); only `light` is new.
   and the PC didn't change (wire version 8).
 - **The robot's own stop before obstacles stays 15 cm.** The 25 cm to a person is the
   agent's choice. Dropped: 25 cm for every drive.
+- **The light's limit stays 30 %, and only lux counts, not colour.** Daylight alone changed
+  by 17 % in under a minute; a person passing changes the brightness, not the colour.
 - **`watch` stays separate:** it turns the robot towards movement, guard doesn't.
 - **The printout looks messy** ("(+ = left)" in every answer): used as it is for now, to be
   fixed later ([CLI_API_PLAN.md](CLI_API_PLAN.md), "To do, to be discussed").
@@ -81,22 +81,21 @@ rules were there before (`watch`); only `light` is new.
   agent that looks at the picture first and then snaps is 5-10 s late.
   - They come every ~0.4-1 s (Daniel wants 0.5 s; now and then one takes ~2 s, not known why).
   - If the time is over without a change, the 5 snapshots are taken too: look for
-    `snapshot` in guard's own answer.
+    `snapshot` in guard's own answer. The same if another command ended the guard
+    (`stopped`): the CLI's exit code is 0 then too.
 - **After a wake, start the next guard at once,** then look at the pictures.
 - **Facing a door:** head-on, ~1.3 m away, so the whole door is in view and an opening door
   doesn't touch the robot.
 - **The camera sees only legs** (it sits ~11 cm high): a person, but not who.
 - Reads (`status`, `log`, `camera`, `tof`) don't end a guard; `snap` and `report` do.
 
-## The light sensor's signal (new, not run on the robot yet)
+## The light sensor's signal
 
-- **Before:** the main loop asked the sensor every 0.1 s, no matter what. A complete reading
-  waits only ~0.1 s, so some were missed: 1.8 readings a second instead of 2.5, with gaps
-  of more than 3 s.
-- **Now:** the sensor pulses its INT pin (GP3 on PicoA) when all four channels are ready. An
-  interrupt notes the time; the main loop then reads once (`picoA/drivers/opt4048.c`).
-- **No fallback** to asking: without the signal there is no light reading at all. Whether the
-  PCB's INT wire works was never tested.
+- The sensor pulses its INT pin (GP3 on PicoA) when all four channels are ready. An
+  interrupt notes the time; the main loop then reads once (`picoA/drivers/opt4048.c`): 2.48
+  readings a second.
+- **No fallback** to asking: without the signal there is no light reading at all. The PCB's
+  INT wire works. Not tested on purpose: the signal after a power off and on.
 - The log says what is wrong, every 3 s:
 
 | Line in `robot log` | Means |
@@ -107,79 +106,7 @@ rules were there before (`watch`); only `light` is new.
 
 ## To do
 
-**1. Flash** (Daniel): `build/picoA/picoA_app.uf2` onto PicoA, PicoB stays. The server can keep
-running. The robot can stand anywhere: the light test needs no driving. After the flash its
-position and map start from zero.
-
-**2. The light test** (the agent runs the commands in `pc/robot/`; Daniel switches the lamp,
-and starts and stops the server). Keep the answers. Tell Daniel each time when to switch, and
-wait for him.
-
-1. **The right firmware, and the signal:** `./robot log 40`. The "robot connected" line gives
-   the firmware's date: 24 Dec 13:36 or later. No `OPT4048` error line from the table above.
-   WiFi connects as before (it shares the interrupt).
-2. **The reading rate:** `./robot snap`, wait 30 s, `./robot snap`, then the script below.
-   Good: ~2.5 a second. Before the change: 1.8.
-3. **Power off and on** (Daniel), then 1 and 2 again. The flash alone doesn't restart the sensor,
-   so both cases count.
-4. **Is the lamp strong enough?** `./robot snap; ./robot light` with the lamp on, then off. The
-   lux must differ by more than 30 % of the first value, both ways. If not (daylight): close
-   the curtains, or turn the robot to the lamp.
-5. **Calm:** `./robot guard 60 light`, nobody touches the lamp: after 60 s `ok` without
-   `snapshot`.
-6. **Lamp off:** `./robot guard 120 light` in the background, wait ~10 s (it learns the
-   light's average), then Daniel switches the lamp off. Good: `snapshot` within ~1 s, and
-   the printout `Light changed: <new> lux, was <old> lux`.
-7. **Lamp on:** the same from dark to light.
-8. 6 and 7 three times each. Note every pair of lux values and any wake that came late or not
-   at all.
-9. **A shadow: does somebody walking between the robot and the window wake it?** By day, the
-   window the main light, the lamp off, the robot close to the window. Two parts, because a
-   guard that doesn't wake gives no lux values:
-   - **How much darker (no guard):** `./robot snap; ./robot light` with nobody there, then with
-     Daniel standing between the robot and the window. Note both lux values and the
-     difference in %.
-   - **Does it wake:** `./robot guard 60 light` with the 5 snapshots after it ("How to use it"),
-     wait ~10 s, then Daniel walks through once, slowly. Again, quickly. A wake: the printout
-     gives the lux before and after (`Light changed: <new> lux, was <old> lux`), and `robot
-     light <n>` of the 5 snapshots how it went on. No wake: note that, with the difference
-     from the first part.
-   - To compare: standing ~0.9 m in front of the robot, not in its light, Daniel changed it by
-     only 3-6 % (24 Dec).
-
-Only `light` in these guards: the camera sees the lamp too and would wake first.
-
-The reading rate, from the readings' numbers in the stored snapshots of the newest boot (it
-reads a copy of the database, in `pc/robot/`):
-```sh
-D=$(mktemp -d); cp recordings/robot2.duckdb* "$D"/; DB="$D/robot2.duckdb" node --input-type=module -e '
-import { DuckDBInstance } from "@duckdb/node-api";
-const c = await (await DuckDBInstance.create(process.env.DB)).connect();
-const rows = (await c.runAndReadAll(`select sequence, hex(bytes), hex(color_raw) from snapshots where color_raw is not null
-  and boot_id = (select boot_id from snapshots order by arrived_at desc limit 1) order by sequence`)).getRows();
-let last;
-for (const [n, bytes, raw] of rows) {
-  const at = bytes.indexOf(raw), head = Buffer.from(bytes.slice(at - 18, at), "hex");
-  const now = { n, us: head.readUInt32LE(0), reading: head.readUInt32LE(4) };
-  if (last && now.reading > last.reading) {
-    const s = ((now.us - last.us) >>> 0) / 1e6;
-    console.log(`snapshot ${last.n} to ${n}: ${((now.reading - last.reading) / s).toFixed(2)} readings a second over ${s.toFixed(1)} s`);
-  }
-  last = now;
-}'
-```
-
-**3. After the light test:** set the light's 30 % from what was seen (the lamp, the shadow); the results to
-[CHANGELOG.md](CHANGELOG.md); commit when Daniel asks.
-
-**4. Still to try with guard:**
-- `robot guard 600`, and in another terminal `robot steer r30`: the guard answers `stopped`,
-  then the robot turns. (With `snap` instead of `steer` it worked.)
-- `robot guard 3600` in an empty room: it should last the hour, with the wheels off. So far:
-  10 minutes.
-- ToF only, in the dark.
-
-**5. The Christmas run** (the agent; no more code needed):
+**The Christmas run** (the agent; no more code needed):
 1. Drive to a place that sees the tree and the free space beside it (the camera sees ~46°
    across). Check with `robot snap` and `robot camera`. Note the pose: the guard spot.
 2. `robot guard 3600` with the 5 snapshots after it ("How to use it") as a background command:
@@ -200,6 +127,8 @@ for (const [n, bytes, raw] of rows) {
   and watching").
 - The ToF sees only what comes nearer: a door that closes, or someone walking away, doesn't
   wake it. The camera sees that, if there is light.
+- The light sees a person only close in front of the robot (33 % darker, just over the 30 %);
+  a second pass was missed. A lamp switched on in daylight (+8 %) doesn't wake it.
 - Blinking tree lights would wake the camera all the time. Daniel's are steady.
 - Someone who stands still becomes background after 1 s.
 - A broken sensor just sees nothing: the answer doesn't say so, `robot log` does at the

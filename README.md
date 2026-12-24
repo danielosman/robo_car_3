@@ -154,8 +154,8 @@ Starting the server and steering: "Robot firmware" above. The bring-up viewer:
 - **[doc/CHANGELOG.md](doc/CHANGELOG.md)**: what happened, newest first (robot runs,
   results, what was tried and dropped, review findings). Only history.
 - **[doc/ROBOT_TESTS.md](doc/ROBOT_TESTS.md)**: the tests with the real robot, step by step.
-- **[doc/GUARD.md](doc/GUARD.md)**: `robot guard`: the decisions, how to use it, and what is left (the light
-  test, the Christmas run).
+- **[doc/GUARD.md](doc/GUARD.md)**: `robot guard`: the decisions, how to use it, and what is left (the
+  Christmas run).
 - **[doc/MEASUREMENTS.md](doc/MEASUREMENTS.md)**: what was measured on the robot; memory and stack.
 - **[doc/BRINGUP.md](doc/BRINGUP.md)**: testing the PCB: the bring-up firmware and viewer, the
   motors' and encoders' wiring.

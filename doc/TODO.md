@@ -436,8 +436,10 @@ speed, so that a blip causes only a small twitch. (Not answered.)
   ([CLI_API_PLAN.md](CLI_API_PLAN.md), "To do, to be discussed"; Daniel, 24 Dec).
 
 **Movement and watching**
-- `guard`: the light's 30 % is a guess, until the light test ([GUARD.md](GUARD.md)). Wakes for
-  nothing: none in 10 minutes; longer isn't tested.
+- `guard` ([GUARD.md](GUARD.md)): wakes for nothing: none in 10 minutes; longer isn't tested.
+- `guard`, an idea (left for now, Daniel, 24 Dec): wake on the light's colour too, to notice a
+  lamp switched on in daylight (lux only +8 %, cie x +0.004 at once). A rule of its own (a jump
+  of ~0.003 within a second), off under ~2 lux. First measure how fast daylight's colour jumps.
 - The watch test's 25°/s walker overshoots 1-4° depending on the seed and on where
   the moves before it ended to the mm (13 Oct: 3.6° after the map change moved a
   stop by 2 mm; the limit is now 4°): look at why it overshoots at all.

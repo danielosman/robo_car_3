@@ -5,6 +5,35 @@ dropped, and how things were fixed. Only history: how things are now is in
 [ARCHITECTURE.md](ARCHITECTURE.md), what is left in [TODO.md](TODO.md). Links in
 older entries point to the plans of their day, now in [archive/](archive/).
 
+## 24 Dec 2026: the light test: guard wakes on the light too
+
+- **The run** (boot `189d6ae8`, the 13:36 build, which says 13:32:50: `main.c` wasn't
+  recompiled; snapshots 1-55). The agent turned once around and drove 76 cm to (64, -41),
+  facing the desk chair and the window side. The light guards: `light` only.
+- **The INT signal works:** 2.48 readings a second (before: 1.8), no `OPT4048` error line.
+- **What woke it:**
+
+  | What | Lux before → after | Woke |
+  |---|---|---|
+  | Daniel walks behind the robot, daylight | ~65 | no |
+  | Daniel walks close in front, daylight | 65.9 → 43.8 (-33 %) | yes; his legs in guard's own picture |
+  | Daniel walks in front again | not measured | no (when he walked isn't sure) |
+  | lamp on, daylight | 66.6 → 72 (+8 %) | no |
+  | lamp off, curtains closed | 4.6 → 1.8 | yes |
+  | lamp on, curtains closed | 1.4 → 4.2 | yes |
+  | dark, nothing changes, 300 s | 1.6 | no |
+
+- **Daylight alone** moved from 56 to 66 lux in under a minute (17 %); no guard ran then.
+- **Kept:** the 30 %. **Not added:** waking on colour (Daniel's question). The passing person
+  didn't change it (cie x 0.363 → 0.362); the lamp in daylight did a little (0.369 → 0.373).
+- **A `steer` ends a guard:** `guard 600` (all sensors), 12 s later `steer r30`: the guard
+  answered `stopped` at once, then the robot turned 31° (snapshot 48).
+- **The ToF alone in the dark** (0.9 lux): `guard 900 tof` woke when Daniel walked past, there
+  and back: 8 zones at 0.45 m, 15-18° right. He is in guard's own snapshot and the next 3;
+  the last 2 show the empty room (snapshots 50-55). One wake: the guard ends at the first.
+- **Left out** (Daniel: not needed): the lamp's 2nd and 3rd rounds, the check after a power
+  off and on, and a guard of a whole hour (the longest so far: 10 minutes).
+
 ## 24 Dec 2026: guard on the robot: the ToF and the camera work; the light sensor's signal
 
 - **The run** (boot `7eb9743a`, firmware of 12:57, snapshots 1-46). Daniel's room, the door
