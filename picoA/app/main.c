@@ -30,7 +30,6 @@
 #include "robot_mounting.h" // ROBOT_MOUNTING, from common/mounting.json
 
 #define USB_CHECK_US 3000000 // after power-up: time for a computer to enumerate the USB
-#define COLOR_US     100000  // the colour sensor is asked this often (a reading comes ~2.5 times a second)
 #define BUILD        __DATE__ " " __TIME__ // when the firmware was built (main.c's compile time), in hello and snapshots
 
 static uint32_t boot_id; // random at power-up: names this boot on the PC
@@ -93,7 +92,6 @@ int main(void) {
     bool tof_ok = tof_init(&ROBOT_MOUNTING.tof, TOF_DEFAULT_HZ); // ~2 s: uploads the ToF sensor's firmware
     bool camera_ok = camera_init();
     bool color_ok = opt4048_init();
-    absolute_time_t next_color = get_absolute_time();
     for (;;) {
         loop_statistics_begin(time_us_32());
         start_up(usb_check);
@@ -111,11 +109,8 @@ int main(void) {
         stage_done("vision");
         move_update();
         stage_done("move");
-        if (color_ok && time_reached(next_color)) {
-            next_color = make_timeout_time_us(COLOR_US);
-            opt4048_reading_t light;
-            if (opt4048_poll() && opt4048_latest(&light) && !light.overload) watch_light(opt4048_lux(&light));
-        }
+        opt4048_reading_t light;
+        if (opt4048_poll() && opt4048_latest(&light) && !light.overload) watch_light(opt4048_lux(&light));
         guard_update();
         snapshot_update();
         stage_done("snapshot");

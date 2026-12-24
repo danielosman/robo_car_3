@@ -15,8 +15,8 @@ so the count shows what to build first.
 
 As of 24 Dec 2026:
 
-- **Guard** ([GUARD.md](GUARD.md)): built 24 Dec; first flash PicoA, the robot test, then the
-  Christmas run.
+- **Guard** ([GUARD.md](GUARD.md)): the ToF and the camera work on the robot (24 Dec); next flash
+  PicoA, the light test, then the Christmas run.
 
 1. **Camera objects placed once on the map: the fixes from Daniel's look, M5-M8**
    ([OBJECT_PLACING_PLAN.md](OBJECT_PLACING_PLAN.md)): one rectangle per real object (a
@@ -436,8 +436,8 @@ speed, so that a blip causes only a small twitch. (Not answered.)
   ([CLI_API_PLAN.md](CLI_API_PLAN.md), "To do, to be discussed"; Daniel, 24 Dec).
 
 **Movement and watching**
-- `guard`: the light's 30 % is a guess, and how often guard wakes for nothing isn't
-  known; both from the robot test ([GUARD.md](GUARD.md)).
+- `guard`: the light's 30 % is a guess, until the light test ([GUARD.md](GUARD.md)). Wakes for
+  nothing: none in 10 minutes; longer isn't tested.
 - The watch test's 25°/s walker overshoots 1-4° depending on the seed and on where
   the moves before it ended to the mm (13 Oct: 3.6° after the map change moved a
   stop by 2 mm; the limit is now 4°): look at why it overshoots at all.

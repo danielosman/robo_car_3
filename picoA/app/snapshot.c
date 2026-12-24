@@ -53,7 +53,7 @@ typedef struct __attribute__((packed)) {
 } snapshot_camera_t;
 
 typedef struct __attribute__((packed)) {
-    uint32_t t_us;          // when it was read
+    uint32_t t_us;          // when the sensor had it ready
     uint32_t sequence;
     uint8_t overload;
     uint8_t raw[16];        // the OPT4048's registers 0x00-0x07 (pc/bringup/src/opt4048.ts)

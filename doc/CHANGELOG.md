@@ -5,6 +5,44 @@ dropped, and how things were fixed. Only history: how things are now is in
 [ARCHITECTURE.md](ARCHITECTURE.md), what is left in [TODO.md](TODO.md). Links in
 older entries point to the plans of their day, now in [archive/](archive/).
 
+## 24 Dec 2026: guard on the robot: the ToF and the camera work; the light sensor's signal
+
+- **The run** (boot `7eb9743a`, firmware of 12:57, snapshots 1-46). Daniel's room, the door
+  closed, ~60 lux. The agent turned once around, drove ~1.7 m in three moves and chose the
+  spot itself: (63, 12), facing the door (-129°) from ~1.3 m.
+- **The guards:**
+
+  | Time | Guard | What happened |
+  |---|---|---|
+  | 1:17 PM | 20 s, all | calm |
+  | 1:18:23 | all | camera: 3 blocks on the door; the snapshot shows it closed |
+  | 1:18:29 | all | camera: 99 blocks; the snapshot shows it closed |
+  | ~1:18:40-1:19:13 | ToF | no wake; ended by a `snap` |
+  | 1:20:03 | all | camera: 5, then 24 blocks; 0.6 s after the first the ToF: 22 zones, 0.95 m |
+  | 1:20-1:30 | 600 s, all | calm: no wake in an empty room |
+  | 1:30:51 | all + 5 snapshots | camera: 5 blocks; Daniel's legs from the 2nd extra picture on |
+  | 1:32:06 | ToF + 5 snapshots | ToF: 4 zones, 1.08 m; Daniel in all 5 extra pictures |
+
+- **The 1:18 wakes** were first taken for false ones. More likely they were Daniel's first walk
+  in and out: the first was at the same place on the door as the two sure ones (10° right,
+  15-16° up), and the second fits the door closing. Not proven: he didn't say when he walked,
+  and the agent's gaps between guards were seconds long.
+- **Learned:** one snapshot at the wake is too early (the door still closed). Cure, no code:
+  5 snapshots right after the wake, in the same command.
+- **The light sensor lost readings:** "no fresh coherent cycle for 3s" over 20 times. From the
+  readings' numbers in the snapshots: 1.8 a second instead of 2.5; four older runs 1.9-2.1,
+  so guard didn't cause it. The main loop asked every 100 ms for a reading that waits ~100 ms.
+  A simple simulation of that gave gaps of at most 0.7 s, so the 3 s gaps aren't fully explained.
+- **Changed (Daniel: wait for a signal instead):** the sensor's INT pin pulses when all four
+  channels are ready; an interrupt notes it, the main loop reads once. Dropped: asking
+  every 25 ms. Host tests, linters and build pass; they don't cover this driver.
+- **Review** (fresh reviewer): no blocking bug. Fixed: the "no reading" line blamed the wire also
+  when pulses came; the same reading could be handed out twice (a false edge), which could
+  wake `guard light` on one flash; an old signal survived a new init. Left: the line
+  repeats every 3 s; no host test for the driver. Noted: one free slot left for shared
+  interrupt handlers.
+- **Not flashed yet.** The light test: [GUARD.md](GUARD.md), "To do".
+
 ## 24 Dec 2026: guard: the robot waits for a change and takes a snapshot
 
 - **Why:** guarding the presents under the Christmas tree. The robot wakes the agent; the

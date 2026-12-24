@@ -51,7 +51,7 @@ records, on PicoA's clock, to `move`, which batches them for the PC during a mov
 to the PC during a move, into the snapshot, the map and watch, below), `camera`,
 `watch` (watching; it takes the camera's frames), `vision` (camera features, every
 3rd frame), `move` (the running move's phases; inside it `behaviour`'s action), the colour sensor
-(asked every 0.1 s; its brightness goes to `watch`), `guard`, `snapshot`, `link_pc` (the link to the PC), `commands` (the
+(read when it signals a new reading; its brightness goes to `watch`), `guard`, `snapshot`, `link_pc` (the link to the PC), `commands` (the
 server's commands, and their answers). `loop_statistics` times every stage. Core 1 is not used.
 
 ### Frames and conventions
@@ -171,7 +171,8 @@ server's commands, and their answers). `loop_statistics` times every stage. Core
   own exposure control in 10 ms steps against mains flicker, each row's time for
   the rolling shutter; `camera_last_frame()` gives other readers the frame
   `watch` took), `opt4048` (the colour sensor on I2C0: coherent readings of
-  its four channels' raw registers, ~2.5 a second; converted to lux and colour on
+  its four channels' raw registers, ~2.5 a second, each read when the sensor's INT pin
+  pulses (GP3, an interrupt); converted to lux and colour on
   the PC).
 
 ### The ToF pipeline (`tof`, `pose_stamp()`, `tof_format`, `tof_rays`)

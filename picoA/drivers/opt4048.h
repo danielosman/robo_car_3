@@ -10,11 +10,11 @@ typedef struct {
     uint8_t raw[16];   // registers 0x00-0x07 as read: per channel exponent, mantissa, counter, CRC (big-endian)
     bool overload;
     uint32_t sequence; // counts the readings handed out since init
-    uint32_t t_us;     // time_us_32() when it was read
+    uint32_t t_us;     // time_us_32() when the sensor had it ready
 } opt4048_reading_t;
 
 bool opt4048_init(void);  // false if the sensor doesn't answer (printed)
-bool opt4048_poll(void);  // call often; true when a new reading arrived
+bool opt4048_poll(void);  // call every loop (it reads only when the sensor signals); true: a new reading
 // The newest reading; false before the first one.
 bool opt4048_latest(opt4048_reading_t *reading);
 // How bright it is, in lux: channel 1 (the eye's curve), as the PC works it out
