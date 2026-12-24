@@ -7,9 +7,9 @@
 //   why      only when result isn't ok or obstacle; for obstacle only when the stop was
 //            floor not seen yet (UNSEEN_FLOOR), not a thing. A command the robot refused says
 //            which rule, which value, which limit (refusal), never only "refused"
-//   pose     where the robot is after it (moves, snap, stop): x, y cm, yaw degrees
+//   pose     where the robot is after it (moves, snap, guard, stop): x, y cm, yaw degrees
 //   moved, rotated   for a move: cm straight from where it started, degrees turned
-//   snapshot for a snap: its number
+//   snapshot for a snap: its number; for a guard: the one it took at a change (none: no change)
 // Units are cm and degrees, said once in the help.
 import type { DoneRecord, Pose } from "../link.ts";
 import { LIMITS } from "./firmware.ts";
@@ -20,7 +20,7 @@ export type Result = "ok" | "obstacle" | "stopped" | "safety_stop" | "failed" | 
 export interface PoseOut { x: number; y: number; yaw: number }
 export interface Answer {
   command: string; result: Result; why?: string; pose?: PoseOut; moved?: number; rotated?: number; snapshot?: number;
-  printout?: string[]; // report, get, set, picob: the robot's lines (commands.ts, PRINTS)
+  printout?: string[]; // guard, report, get, set, picob: the robot's lines (commands.ts, PRINTS)
 }
 // How a command ended, before it is named: the answer without its command.
 export type Outcome = Omit<Answer, "command">;
@@ -80,8 +80,8 @@ export function outcome(c: Command, d: DoneRecord): Outcome {
     : REFUSALS.has(d.end) ? failed(refusal(robotText(c), d))
     : failed(FAILED[d.end] ?? d.end);
   if (REFUSALS.has(d.end)) return out;
-  if ((isMove(c) || c.name === "snap" || c.name === "stop") && d.pose) out.pose = poseOut(d.pose);
+  if ((isMove(c) || c.name === "snap" || c.name === "guard" || c.name === "stop") && d.pose) out.pose = poseOut(d.pose);
   if (isMove(c)) { out.moved = Math.round((d.movedM ?? 0) * 100); out.rotated = Math.round(d.rotatedDeg ?? 0); }
-  if (c.name === "snap" && d.snapshot !== null) out.snapshot = d.snapshot;
+  if ((c.name === "snap" || c.name === "guard") && d.snapshot !== null) out.snapshot = d.snapshot;
   return out;
 }

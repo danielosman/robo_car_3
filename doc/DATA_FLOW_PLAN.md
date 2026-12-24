@@ -62,7 +62,7 @@ Contents: 1 Where we are · 2 How to continue · 3 Decisions · 4 The picture ·
 - **Each step ends** green (the checks above), with this plan's section 1 updated,
   its history in the CHANGELOG (not in this plan: AGENTS.md, "Docs"), and says which
   Picos it changes. The other docs wait for step 9: until then this overrides the
-  README's "After a step" and robot-test rules.
+  README's "After a step" and robot-test rules (the tests: [ROBOT_TESTS.md](ROBOT_TESTS.md)).
 - **Robot tests are run by the agent**, not by Daniel by hand: Daniel flashes the
   Picos (`build/picoA/picoA_app.uf2`, `build/picoB/picoB_app.uf2`), runs `npm start`
   in `pc/robot` (or asks the agent to) and switches the robot on. The agent then uses
@@ -371,7 +371,7 @@ Real-data limits to keep in mind:
 
 **8. The map switch** (PC): OUTLINE_MAP_PLAN.md step E.
 
-**9. The flash and the robot test** (PicoA): the docs and the README's robot tests are
+**9. The flash and the robot test** (PicoA): the docs and the robot tests ([ROBOT_TESTS.md](ROBOT_TESTS.md)) are
 ready; left: PicoA flashed (`build/picoA/picoA_app.uf2`) with the new server. Daniel flashes and powers on;
 then the agent runs the tests via `./robot` (section 2).
 - Check window scrolling out and back; approaching a drop while held securely;
@@ -410,5 +410,5 @@ then the agent runs the tests via `./robot` (section 2).
 
 ## 14. Open questions for Daniel
 
-1. **Step 9's robot part** is still due: the README's robot tests (the drop and hole
+1. **Step 9's robot part** is still due: the robot tests in [ROBOT_TESTS.md](ROBOT_TESTS.md) (the drop and hole
    tests not done yet).

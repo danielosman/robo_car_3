@@ -5,8 +5,8 @@ the code (11 Oct 2026); brought up to date 16 Nov 2026 (the data-flow rework,
 [DATA_FLOW_PLAN.md](DATA_FLOW_PLAN.md); the outline maps and the pose correction,
 [OUTLINE_MAP_PLAN.md](OUTLINE_MAP_PLAN.md)). Open work is in [TODO.md](TODO.md), history in
 [CHANGELOG.md](CHANGELOG.md), words in [GLOSSARY.md](GLOSSARY.md). Old plans and
-designs are in [archive/](archive/). How to build, run and test is in the
-[README](../README.md).
+designs are in [archive/](archive/). How to build and run is in the
+[README](../README.md), the robot tests in [ROBOT_TESTS.md](ROBOT_TESTS.md).
 
 **Keep this file current.** When a module changes, change its section here. No
 history goes here (that goes in the CHANGELOG), and no plans (they go in TODO.md).
@@ -51,7 +51,7 @@ records, on PicoA's clock, to `move`, which batches them for the PC during a mov
 to the PC during a move, into the snapshot, the map and watch, below), `camera`,
 `watch` (watching; it takes the camera's frames), `vision` (camera features, every
 3rd frame), `move` (the running move's phases; inside it `behaviour`'s action), the colour sensor
-(asked every 0.1 s), `snapshot`, `link_pc` (the link to the PC), `commands` (the
+(asked every 0.1 s; its brightness goes to `watch`), `guard`, `snapshot`, `link_pc` (the link to the PC), `commands` (the
 server's commands, and their answers). `loop_statistics` times every stage. Core 1 is not used.
 
 ### Frames and conventions
@@ -329,7 +329,9 @@ floor give "no floor"; objects under 3 cm are ground by design.
 `watch.h` is the one interface for watching: `watch_add()` takes every posed frame
 of the watch use, `watch_update()` the camera's frames every loop; it logs the
 movement (only while watching) and gives behaviour the biggest movement
-(`watch_strongest()`). The rest are its inside parts; nothing else calls them.
+(`watch_strongest()`). `watch_sees()` says whether a sensor sees a change now (the
+VL53, the camera, the light; only while the robot stands still), for `guard`. The rest
+are its inside parts; nothing else calls them.
 Both detectors score cells in a **`change_grid`**: a cell has moved when it differs
 in 2 of the last 4 frames next to another such cell, or in 3 alone (frames, not
 time: how many readings agree; 0.4 s at the VL53's 10 Hz); moved cells
@@ -364,6 +366,29 @@ known, strength).
   angular speed from the last 0.75 s, at least 0.15 s of it; lost after 0.5 s,
   left the view, about to leave). **It is only logged**:
   behaviour uses the biggest movement, not the tracker.
+- **The light** (`watch_light()`, inside `watch.c`; lux from the colour sensor, ~2.5
+  readings a second): it has changed when it is 30 % (at least 1 lux) off its slow
+  average (~8 s) in 2 readings in a row, both brighter or both darker. The new
+  brightness is then normal. Dusk is too slow to count. It starts again after every
+  move. 30 % is a first guess.
+
+### Guard (`guard`)
+
+Why it is built so, and its robot test: [GUARD.md](GUARD.md).
+
+`guard <s> [tof] [camera] [light]`: the robot stands still, motors off, until one of
+these sensors sees a change (`watch_sees()`; none named: any), or the time is over (at
+most 1 h). It never drives and decides nothing: the agent does.
+- **A change:** it prints what each sensor saw (the movement log's line, or "Light
+  changed: 20.0 lux, was 100.0 lux") and asks for a snapshot under its own command
+  number. So its answer is a snap's, with the snapshot's number.
+- **Time over:** "ok" without a snapshot.
+- **Ended:** a move, `stop`, `mode idle` or another guard ends it ("stopped", answered
+  first); `guard 0` only ends it.
+- It is not a move: no frames or imu records go to the PC, however long it takes.
+- On the PC the queue (`api/queue.ts`) sends `guard 0` when another command comes while
+  a guard runs, then runs that command. A guard the robot lost (it restarted) is
+  answered "failed".
 
 ### Camera features (`vision`)
 
@@ -488,6 +513,7 @@ One command message from the PC each (its number and its text, `drive 50`; from 
 server's API, which numbers them), or one line `"<command> [#<n>]"` typed on USB
 (for debugging); nothing is done or printed by itself. `drive <cm>`, `rotate
 <deg>`, `goto <x cm> <y cm>` (a point at most 3 m from the robot), `watch <s>`,
+`guard <s> [sensors]` (above),
 `snap`, `map` (the window to the PC), `clear_map`, `get` and `set <name> <value>`
 (PicoA's settings: `pre_ms`, `post_ms`, the moves' still times, 0-2000, from the next
 move on), `picob <text>` (one of PicoB's commands, passed on; answered when PicoB has), `correct <x mm>
@@ -827,7 +853,7 @@ Node 24, TypeScript run directly; `npm start` serves http://127.0.0.1:8081/.
   `picoA/app/test/data/wire_golden.hex` that `wire.test.ts` checks too), the link to
   the PC (`test_link_pc`, against a fake WiFi chip and lwIP: hello first, the lanes'
   order, drops and counts, console under load, reconnecting) and the commands over
-  it (`test_commands`: answers, each refusal's reason, a go to's range from the robot,
+  it (`test_commands`: guard with the real `guard.c`, answers, each refusal's reason, a go to's range from the robot,
   map cleared, set and get, picob, correct, status), the floor-first stop
   (`test_cell_map`), the correction on the robot (`test_body`, `test_pose`), a move's
   phases and messages (`test_move`: pre and post with the fake clock, frames in start,

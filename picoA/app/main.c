@@ -22,6 +22,7 @@
 #include "link_pc.h"
 #include "camera.h"
 #include "watch.h"
+#include "guard.h"
 #include "loop_statistics.h"
 #include "snapshot.h"
 #include "opt4048.h"
@@ -112,8 +113,10 @@ int main(void) {
         stage_done("move");
         if (color_ok && time_reached(next_color)) {
             next_color = make_timeout_time_us(COLOR_US);
-            opt4048_poll();
+            opt4048_reading_t light;
+            if (opt4048_poll() && opt4048_latest(&light) && !light.overload) watch_light(opt4048_lux(&light));
         }
+        guard_update();
         snapshot_update();
         stage_done("snapshot");
         link_pc_update();

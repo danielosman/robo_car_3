@@ -7,6 +7,10 @@
 //   goto <x cm> <y cm>     a point on the map (its frame), at most COMMAND_GOTO_MAX_CM
 //                          from where the robot is now (farther: refused)
 //   watch <s>              turn towards movement for that long
+//   guard <s> [tof] [camera] [light]   stand still, motors off, until one of these sensors
+//                          sees a change (none named: any), then a snapshot, or until the
+//                          time is over (guard.h). Not a move. A move, stop, mode idle or
+//                          another guard ends it; guard 0 only ends it
 //   snap                   a snapshot to the server (snapshot.h)
 //   map                    the 6 x 6 m map window to the server (wire.h, map part)
 //   clear_map
@@ -31,7 +35,8 @@
 // an answer message to the server (wire.h): its number, how it ended, where the
 // robot is, and for a move how far it went (from where it started: straight, and
 // how far it turned, + = left), for a go to also how far the point was, for a
-// snapshot its number (the pose is the snapshot's). How it ended: ok, obstacle,
+// snapshot its number (the pose is the snapshot's); a guard that saw a change as a snapshot,
+// one that didn't without a number (ok: time over; stopped: another command). How it ended: ok, obstacle,
 // stopped, replaced, tilt, wheels, no_drive, picob_lost, no_start, or refused, each
 // reason its own end (wire.h): refused (not a command), out_of_range, busy_move,
 // busy_snapshot, busy_bulk; the robot's line names the value and the limit too.
@@ -45,6 +50,7 @@
 #define COMMAND_POINT_MAX_CM   100000 // a go to's x and y on the map: only so the numbers stay plain (1 km)
 #define COMMAND_WATCH_MIN_S    1
 #define COMMAND_WATCH_MAX_S    600
+#define COMMAND_GUARD_MAX_S    3600
 #define COMMAND_CORRECT_MAX_MM 20000 // correct: each of x and y
 #define COMMAND_CORRECT_MAX_CDEG 18000 // correct: yaw, 0.01°
 

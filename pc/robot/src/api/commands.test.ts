@@ -55,6 +55,12 @@ test("the other actions and their words", () => {
   assert.equal(one("picob", ""), "error: picob takes PicoB's command (robot picob --help)");
   assert.equal(one("picob", "x".repeat(41)), "error: picob takes printable text, at most 40 characters");
   assert.equal(one("picob", "x".repeat(40)), `picob ${"x".repeat(40)}`);
+  assert.equal(one("guard", "600"), "guard 600");
+  assert.equal(one("guard", " 60  tof light tof"), "guard 60 tof light");
+  assert.equal(one("guard", ""), "error: guard takes seconds, then any of tof, camera, light (robot guard --help)");
+  assert.equal(one("guard", "60 smell"), "error: guard takes seconds, then any of tof, camera, light (robot guard --help)");
+  assert.equal(one("guard", "0"), "error: guard 0: guard takes 1 to 3600 s");
+  assert.equal(one("guard", "3601 tof"), "error: guard 3601 tof: guard takes 1 to 3600 s");
   assert.equal(one("mode", "manual"), "mode manual");
   assert.equal(one("mode", "fast"), "error: mode takes idle or manual");
   assert.equal(one("clear_map", ""), "clear_map");
@@ -75,6 +81,9 @@ test("to the robot; a snap after each move; time limits", () => {
   assert.equal(timeLimitMs(commands("d100")[0]), (2 * 10 + 10) * 1000); // 1 m at 10 cm/s, twice, plus 10 s
   assert.equal(timeLimitMs(commands("w60")[0]), 130000);
   assert.equal(timeLimitMs({ name: "snap", values: [] }), 10000);
+  const guard = (parseAction("guard", "600 tof") as { commands: Command[] }).commands[0];
+  assert.equal(robotText(guard), "guard 600 tof");
+  assert.equal(timeLimitMs(guard), 620000); // its time, and 20 s for the snapshot
 });
 
 // The robot's C names the same things the PC sends (the PC sends its command names as

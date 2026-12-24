@@ -2,7 +2,7 @@
 
 First draft, 17 Oct 2026. **The first step is built** (17 Oct): `robot detect`,
 `robot objects`, the tables and the page's overlays (ARCHITECTURE.md, the PC,
-`objects/`); the README's "Objects from the camera" test. The camera calibrated
+`objects/`); the "Objects from the camera" test in [ROBOT_TESTS.md](ROBOT_TESTS.md). The camera calibrated
 (f 188 px from the table's width, tilt −1.86°; 7 Nov: the PCB lifted 2 cm, the camera
 now at 10.8 cm, tilt −2.0° (fitted 12 Dec): CAMERA_PARAMS.md; the numbers
 below are from before). Next: the ToF's distance (the next

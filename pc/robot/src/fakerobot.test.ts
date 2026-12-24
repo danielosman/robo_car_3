@@ -66,6 +66,19 @@ test("the fake robot end to end: hello, commands, answers, snapshots, map cleare
     assert.deepEqual([snap.result, snap.snapshot], ["ok", t.snapshots[1 % t.snapshots.length].sequence]);
     const askedMap = await t.runner.askMap();
     assert.ok("window" in askedMap && askedMap.window.cells.length === 10800);
+    // A guard: ended by a change (its snapshot stored first), by its time, by another command.
+    let guard = t.runner.run(action("guard", "60"));
+    await new Promise(r => setTimeout(r, 100));
+    robot.change();
+    const woken = await guard;
+    assert.deepEqual([woken.result, woken.snapshot], ["ok", snap.snapshot! + 1]);
+    assert.ok(t.text.join("").includes("Movement (camera)"));
+    const quiet = await t.runner.run(action("guard", "1 tof"));
+    assert.equal(quiet.result, "ok");
+    assert.ok(quiet.pose && !("snapshot" in quiet));
+    guard = t.runner.run(action("guard", "60"));
+    assert.equal((await t.runner.run(steer("r0"))).result, "ok");
+    assert.equal((await guard).result, "stopped");
     assert.equal((await t.runner.run(action("clear_map"))).result, "ok");
     await until(() => t.cleared() === 1);
     const refused = new Promise<DoneRecord>(resolve => t.link.once("done", resolve));
@@ -77,7 +90,7 @@ test("the fake robot end to end: hello, commands, answers, snapshots, map cleare
     robot.stop();
     await until(() => t.link.status.state === "lost");
     robot = new FakeRobot({ port: t.port, snapshots: t.snapshots });
-    await until(() => t.link.status.state === "connected" && t.sequences.length === 3);
+    await until(() => t.link.status.state === "connected" && t.sequences.length === 4);
     assert.equal((await t.runner.run(action("mode", "idle"))).result, "ok");
   } finally { robot.stop(); t.link.stop(); }
 });

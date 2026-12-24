@@ -4,7 +4,10 @@
 // (its middle yaw ± half its turn) and the turn rate the log shows: 30°/s at 15 and
 // at 10 Hz, and with frames of both rates mixed: each frame's own period counts,
 // never a global rate. Across yaw ±180° the turn stays 30°/s. A frame without a
-// pose: where the last one was, not turning. The camera sends nothing.
+// pose: where the last one was, not turning. The camera sends nothing. watch_sees:
+// a thing coming nearer (ToF), only while still and only while fresh; the light's change:
+// 30 % off its average in 2 readings in a row, not once, not slowly, not in the dark's
+// noise, not from driving to another place, and forgotten long before its age wraps.
 // Run from the repo root (run_tests.sh does).
 #include <assert.h>
 #include <stdio.h>
@@ -85,6 +88,63 @@ static void turning(float yaw0_deg, const uint32_t *periods, int n, const char *
     printf("ok: %s: a 30 deg/s turn reads %.1f deg/s\n", what, (double)turn_dps);
 }
 
+// Time passes as in the main loop, nothing new to see.
+static void wait_ms(int ms) { for (int i = 0; i < ms; i += 10) { fake_now_us += 10000; watch_update(); } }
+static bool light(float lux) { wait_ms(400); watch_light(lux); return watch_sees(WATCH_LIGHT); }
+
+static void still_frame(uint16_t near_mm) {
+    fake_now_us += 100000;
+    tof_frame_t f = {.number = 1, .t_us = time_us_32() - 52500, .period_us = 100000, .beyond_mm = TOF_EXACT};
+    for (int i = 0; i < TOF_ZONES; i++)
+        f.zone[i] = (tof_zone_t){.distance_mm = i < 2 * TOF_COLS && i % TOF_COLS < 3 ? near_mm : 2000, .kind = TOF_SURE, .targets = 1};
+    posed_frame_t p = {.frame = f, .pose_known = true};
+    watch_update();
+    watch_add(&p);
+}
+
+static void test_sees(void) {
+    odometry.stationary = true;
+    turn_radps = 0;
+    for (int k = 0; k < 120; k++) still_frame(2000); // the view learned
+    assert(!watch_sees(WATCH_TOF));
+    for (int k = 0; k < 4; k++) still_frame(1000);
+    assert(watch_sees(WATCH_TOF) && !watch_sees(WATCH_CAMERA) && !watch_sees(WATCH_LIGHT));
+    watch_print(WATCH_TOF);
+    odometry.stationary = false;
+    wait_ms(10);
+    assert(!watch_sees(WATCH_TOF)); // only while still
+    odometry.stationary = true;
+    wait_ms(10);
+    assert(watch_sees(WATCH_TOF));
+    wait_ms(400);
+    assert(!watch_sees(WATCH_TOF)); // the sensor sent nothing more
+    printf("ok: something nearer is seen by the ToF, while still and fresh\n");
+
+    light(10);  // the camera and the light start again after the stop: skipped
+    for (int k = 0; k < 10; k++) assert(!light(100));
+    assert(!light(200) && !light(100));      // one reading alone
+    assert(!light(200) && !light(20));       // brighter, then darker: not the same change
+    assert(!light(100));
+    assert(!light(20) && light(20));         // switched off: the second reading
+    watch_print(WATCH_LIGHT);
+    assert(!light(20) && !light(20));        // the new brightness is normal now
+    assert(!light(100) && light(100));       // on again
+    for (float lux = 100; lux > 20; lux *= 0.99f) assert(!light(lux)); // dusk
+    for (int k = 0; k < 100; k++) light(0.2f);
+    assert(!light(1.0f) && !light(1.0f) && !light(1.0f)); // a dark room's noise: under 1 lux
+    odometry.stationary = false;
+    assert(!light(300) && !light(300));
+    odometry.stationary = true;
+    assert(!light(300) && !light(300) && !light(300)); // a brighter place, driven to
+    assert(!light(50) && light(50));
+    for (int minute = 0; minute < 60; minute++) { // an hour later its age has wrapped
+        fake_now_us += 60000000;
+        watch_update();
+        assert(!watch_sees(WATCH_LIGHT));
+    }
+    printf("ok: the light: a step wakes, not a flash, dusk, a dark room's noise or another place\n");
+}
+
 int main(void) {
     tof_rays_init(&ROBOT_MOUNTING);
     watch_init(&ROBOT_MOUNTING);
@@ -101,6 +161,7 @@ int main(void) {
     assert(turn_dps == 0);
     assert(last_view.yaw_start_rad == last.yaw_end_rad && last_view.yaw_end_rad == last.yaw_end_rad && last_view.x_m == last.x_m);
     printf("ok: a frame without a pose: where the last one was, not turning\n");
+    test_sees();
     printf("watch: all tests passed\n");
     return 0;
 }

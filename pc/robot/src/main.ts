@@ -14,6 +14,7 @@
 // <RECORDINGS>/robot2.duckdb); MODEL_API and MODEL (the vision model for robot
 // detect); ANNOUNCE_TO (comma-separated addresses, default every network's
 // broadcast): a test server announcing only to 127.0.0.1 isn't found by the robot.
+import { randomInt } from "node:crypto";
 import http from "node:http";
 import { createWriteStream } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
@@ -31,6 +32,7 @@ import { BootFolders } from "./boot_folders.ts";
 import { Log } from "./log.ts";
 import { LiveRobot } from "./live.ts";
 import { wireCheck, type Corrected, type Hello } from "./wire.ts";
+import { timeLimitMs } from "./api/commands.ts";
 import { CommandRunner, StoredSnapshots } from "./api/runner.ts";
 import { Corrections } from "./api/corrections.ts";
 import { CommandQueue } from "./api/queue.ts";
@@ -75,16 +77,16 @@ async function main(): Promise<void> {
   // sends is corrected by the one it applies: the store and the page get them raw.
   // Off until the correction is better than odometry (the 15 Nov drive): robot config correct on.
   const config = { autoSnap: true, correct: false };
-  const corrections = new Corrections(new CommandRunner(robot, stored), { live, snapshots: stored, outlines, store, note, config });
+  const corrections = new Corrections(new CommandRunner(robot, stored, timeLimitMs, randomInt(1, 2 ** 30)), { live, snapshots: stored, outlines, store, note, config });
   const rawPose = (p: LivePose) => corrections.raw(live.boot, p);
-  robot.on("hello", (h: Hello) => { live.setBoot(h.bootId); corrections.robotHas(h.bootId).catch(err => note(`the robot's correction NOT read: ${(err as Error).message}`)); });
+  const queue = new CommandQueue(corrections, (a, sender) => log.answer(a, sender));
+  robot.on("hello", (h: Hello) => { if (live.boot && live.boot !== h.bootId) queue.robotRestarted(); live.setBoot(h.bootId); corrections.robotHas(h.bootId).catch(err => note(`the robot's correction NOT read: ${(err as Error).message}`)); });
   robot.on("corrected", (c: Corrected) => corrections.heard(live.boot, c));
   robot.on("pose", (p: LivePose) => { live.setPose(p); broadcast({ type: "pose", pose: rawPose(p) }); });
   robot.on("text", (text: string) => log.text(text));
   robot.on("note", note);
   robot.on("status", status => { live.setStatus(status); broadcast({ type: "status", status }); });
   robot.on("mapCleared", () => note("the robot's map was cleared (its own 6 x 6 m map; the PC's are kept)"));
-  const queue = new CommandQueue(corrections, (a, sender) => log.answer(a, sender));
   const chat = openAiChat(MODEL_API, MODEL, note);
   const api = getRequestListener(createApi({ store, maps, outlines, live, queue, log, snapshots: stored, config,
                                               recordingsDirectory: RECORDINGS_DIRECTORY, bootFolders, chat, modelName: MODEL }).fetch);

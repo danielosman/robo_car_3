@@ -17,3 +17,9 @@ bool opt4048_init(void);  // false if the sensor doesn't answer (printed)
 bool opt4048_poll(void);  // call often; true when a new reading arrived
 // The newest reading; false before the first one.
 bool opt4048_latest(opt4048_reading_t *reading);
+// How bright it is, in lux: channel 1 (the eye's curve), as the PC works it out
+// (pc/bringup/src/opt4048.ts).
+static inline float opt4048_lux(const opt4048_reading_t *r) {
+    uint32_t mantissa = ((uint32_t)(r->raw[4] & 15) << 16) | ((uint32_t)r->raw[5] << 8) | r->raw[6];
+    return (float)mantissa * (float)(1u << (r->raw[4] >> 4)) * 0.00215f;
+}

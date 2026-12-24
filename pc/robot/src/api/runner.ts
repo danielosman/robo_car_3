@@ -54,15 +54,20 @@ export class StoredSnapshots {
   }
 }
 
+const STORED_MS = 10_000; // once a command is answered, its snapshot is stored within this, or it was cut and never comes
+
 export class CommandRunner implements Runner {
-  private next = 1;
+  private next: number;
   private waiting = new Map<number, (d: DoneRecord) => void>();
   private mapChain: Promise<unknown> = Promise.resolve();
   private robot: RobotConnection;
   private snapshots: StoredSnapshots;
   private limitMs: (c: Command) => number;
 
-  constructor(robot: RobotConnection, snapshots: StoredSnapshots, limitMs = timeLimitMs) {
+  // first: the first command's number. The server starts each run at another one (main.ts):
+  // the robot may still run a command of the run before, whose answer must match nothing.
+  constructor(robot: RobotConnection, snapshots: StoredSnapshots, limitMs = timeLimitMs, first = 1) {
+    this.next = first;
     this.robot = robot;
     this.snapshots = snapshots;
     this.limitMs = limitMs;
@@ -72,7 +77,7 @@ export class CommandRunner implements Runner {
   async run(c: Command): Promise<Outcome> {
     const deadline = Date.now() + this.limitMs(c), d = await this.send(robotText(c), deadline - Date.now());
     if (typeof d === "string") return failed(d);
-    if (d.snapshot !== null && !(await this.snapshots.stored(d.snapshot, deadline - Date.now()))) return failed("no answer (the snapshot wasn't stored)");
+    if (d.snapshot !== null && !(await this.snapshots.stored(d.snapshot, Math.min(STORED_MS, deadline - Date.now())))) return failed("no answer (the snapshot wasn't stored)");
     return outcome(c, d);
   }
 

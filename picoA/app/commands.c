@@ -18,6 +18,8 @@
 #include "mode.h"
 #include "snapshot.h"
 #include "setting.h"
+#include "watch.h"
+#include "guard.h"
 #include "commands.h"
 
 #define GREETING_DELAY_US 1000000  // the Mac drops what arrives the moment the port opens
@@ -31,7 +33,7 @@ static absolute_time_t greeting_time;
 
 static void greet(void) {
     printf("\nPicoA robot firmware. Commands, one per line: drive <cm>, rotate <deg>, goto <x cm> <y cm>,\n"
-           "watch <s>, snap, map, clear_map, set <name> <value>, get, correct <x mm> <y mm> <yaw 0.01 deg>,\n"
+           "watch <s>, guard <s> [tof] [camera] [light], snap, map, clear_map, set <name> <value>, get, correct <x mm> <y mm> <yaw 0.01 deg>,\n"
            "mode idle|manual, stop, status, picob <PicoB's command>\n");
 }
 
@@ -112,10 +114,40 @@ static void answer(uint32_t n, wire_end_t end) {
     answer_with(&a);
 }
 
-// A move in idle: the robot is now steered by hand.
-static void manual(void) { if (mode_get() == MODE_IDLE) mode_set(MODE_MANUAL); }
+// Answers a guard that ended without a change (one that saw one is answered as its
+// snapshot is).
+static void answer_guard(void) {
+    uint32_t n;
+    bool stopped;
+    if (guard_ended(&n, &stopped)) answer(n, stopped ? WIRE_END_STOPPED : WIRE_END_OK);
+}
+
+// Another command takes over from a running guard, which is answered first.
+static void end_guard(void) {
+    guard_stop();
+    answer_guard();
+}
+
+// The sensors named after a guard's seconds ("tof light"), as a set; none named: all; 0:
+// a word that isn't one.
+static unsigned sensors_named(const char *text) {
+    static const char *const name[WATCH_SENSORS] = {"tof", "camera", "light"};
+    unsigned sensors = 0;
+    char sensor[8];
+    for (int used; sscanf(text, "%7s%n", sensor, &used) == 1; text += used) {
+        int s = 0;
+        while (s < WATCH_SENSORS && strcmp(sensor, name[s])) s++;
+        if (s == WATCH_SENSORS) return 0;
+        sensors |= 1u << s;
+    }
+    return sensors ? sensors : (1u << WATCH_SENSORS) - 1;
+}
+
+// A move starts: a guard ends, and in idle the robot is now steered by hand.
+static void take_over(void) { end_guard(); if (mode_get() == MODE_IDLE) mode_set(MODE_MANUAL); }
 
 static void stop(void) {
+    end_guard();
     move_stop();
     body_motors(false);
     printf("Stopped, motors off\n");
@@ -165,23 +197,33 @@ static void run(const char *line, uint32_t n) {
     if (IS("drive %d", 1, &a)) {
         if (!within(a, -COMMAND_DRIVE_MAX_CM, COMMAND_DRIVE_MAX_CM))
             { refuse(n, line, WIRE_END_OUT_OF_RANGE, RANGE("drive", -COMMAND_DRIVE_MAX_CM, COMMAND_DRIVE_MAX_CM, "cm")); return; }
-        manual();
+        take_over();
         behaviour_drive((float)a / 100, n);
     } else if (IS("rotate %d", 1, &a)) {
         if (!within(a, -COMMAND_ROTATE_MAX_DEG, COMMAND_ROTATE_MAX_DEG))
             { refuse(n, line, WIRE_END_OUT_OF_RANGE,
                           RANGE("rotate", -COMMAND_ROTATE_MAX_DEG, COMMAND_ROTATE_MAX_DEG, "degrees")); return; }
-        manual();
+        take_over();
         behaviour_rotate((float)a * RAD_PER_DEG, n);
     } else if (IS("goto %d %d", 2, &a, &b)) {
         if (goto_out_of_range(a, b, why, sizeof why)) { refuse(n, line, WIRE_END_OUT_OF_RANGE, why); return; }
-        manual();
+        take_over();
         behaviour_goto((float)a / 100, (float)b / 100, 0, n);
     } else if (IS("watch %d", 1, &a)) {
         if (!within(a, COMMAND_WATCH_MIN_S, COMMAND_WATCH_MAX_S))
             { refuse(n, line, WIRE_END_OUT_OF_RANGE, RANGE("watch", COMMAND_WATCH_MIN_S, COMMAND_WATCH_MAX_S, "s")); return; }
-        manual();
+        take_over();
         behaviour_watch((float)a, n);
+    } else if (!strncmp(line, "guard ", 6)) {
+        int used = 0;
+        if (sscanf(line, "guard %d%n", &a, &used) != 1 || (line[used] && line[used] != ' ') || !sensors_named(line + used))
+            { refuse(n, line, WIRE_END_REFUSED, "guard takes seconds, then any of tof, camera, light"); return; }
+        if (!within(a, 0, COMMAND_GUARD_MAX_S))
+            { refuse(n, line, WIRE_END_OUT_OF_RANGE, RANGE("guard", 0, COMMAND_GUARD_MAX_S, "s")); return; }
+        end_guard();
+        if (a == 0) { answer(n, WIRE_END_OK); return; }
+        move_stop(); // from USB one may run: guard stands still, motors off
+        guard_start((float)a, sensors_named(line + used), n);
     } else if (IS_WORD("snap")) {
         snapshot_request(SNAPSHOT_COMMAND, n);
     } else if (IS_WORD("map")) {
@@ -248,7 +290,7 @@ static void run(const char *line, uint32_t n) {
         print_status();
         answer(n, WIRE_END_OK);
     } else {
-        refuse(n, line, WIRE_END_REFUSED, "not a command (drive, rotate, goto, watch, snap, map, clear_map, set, get, "
+        refuse(n, line, WIRE_END_REFUSED, "not a command (drive, rotate, goto, watch, guard, snap, map, clear_map, set, get, "
                                           "correct, mode, stop, status, picob)");
     }
 #undef IS
@@ -275,7 +317,7 @@ static void line_done(char *line) {
     run_text(line, n);
 }
 
-// Answers the moves and snapshots that ended since the last call.
+// Answers the moves, guards and snapshots that ended since the last call.
 static void answer_ended(void) {
     move_record_t e;
     while (move_next_ended(&e)) { // every one, oldest first: a refused move and the running one can end together
@@ -285,6 +327,7 @@ static void answer_ended(void) {
         if (e.goal_m > 0) a.has |= WIRE_HAS_GOAL;
         answer_with(&a);
     }
+    answer_guard();
     snapshot_sent_t s;
     if (snapshot_sent(&s)) {
         wire_answer_t a = {.n = s.command, .end = WIRE_END_OK, .has = WIRE_HAS_SNAPSHOT, .x_m = s.x_m, .y_m = s.y_m,

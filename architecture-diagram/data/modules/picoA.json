@@ -787,6 +787,26 @@
         "code": "void watch_update("
       },
       {
+        "name": "watch_light",
+        "kind": "function",
+        "code": "void watch_light("
+      },
+      {
+        "name": "watch_sensor_t",
+        "kind": "type",
+        "code": "} watch_sensor_t;"
+      },
+      {
+        "name": "watch_sees",
+        "kind": "function",
+        "code": "bool watch_sees("
+      },
+      {
+        "name": "watch_print",
+        "kind": "function",
+        "code": "void watch_print("
+      },
+      {
         "name": "watch_strongest",
         "kind": "function",
         "code": "bool watch_strongest("
@@ -810,6 +830,35 @@
         "name": "watch_stamp",
         "kind": "function",
         "code": "void watch_stamp("
+      }
+    ]
+  },
+  {
+    "id": "picoA.guard",
+    "name": "guard",
+    "origin": "picoA",
+    "path": "picoA/app/guard.h",
+    "summary": "Waits, motors off, until a sensor sees a change or the time is over; a change asks for a snapshot under the command's number. Not a move: nothing goes to the PC meanwhile.",
+    "members": [
+      {
+        "name": "guard_start",
+        "kind": "function",
+        "code": "void guard_start("
+      },
+      {
+        "name": "guard_stop",
+        "kind": "function",
+        "code": "void guard_stop("
+      },
+      {
+        "name": "guard_update",
+        "kind": "function",
+        "code": "void guard_update("
+      },
+      {
+        "name": "guard_ended",
+        "kind": "function",
+        "code": "bool guard_ended("
       }
     ]
   },

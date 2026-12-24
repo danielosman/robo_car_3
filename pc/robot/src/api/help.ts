@@ -1,6 +1,7 @@
 // The help the CLI prints and the API serves (GET /api/robot/help[/<command>]): short
 // sentences an agent can steer the robot from.
 import { MOVES } from "./commands.ts";
+import { LIMITS } from "./firmware.ts";
 import { READS } from "./reads.ts";
 import { OBJECT_COMMANDS } from "../objects/api.ts";
 
@@ -16,7 +17,7 @@ const ANSWERS = `Every queued command answers one JSON line when it ends, in ord
 result is one of:
   ok           it did what was asked
   obstacle     a move stopped early, before an obstacle on the map
-  stopped      robot stop ended it
+  stopped      robot stop ended it (a guard: any other queued command)
   safety_stop  the robot stopped itself; why says tilt, wheels or no drive commands.
                A tilt stop's tilt watch (B: Tilt watch, Clipped, Length) is in robot log.
   failed       why says what went wrong (a bad number, robot not connected, no answer...)
@@ -51,6 +52,25 @@ ${ANSWERS}`;
 const ACTIONS_HELP: Record<string, string> = {
   snap: "robot snap\n\nTakes a snapshot: the camera picture, the ToF frame, the light, the map, the pose. It is saved,\n" +
         "and its number comes back. Read it with robot map, tof, camera, light and features.",
+  guard: `robot guard <seconds> [tof] [camera] [light]
+
+Stands still, motors off, until something changes around the robot, then takes a snapshot and
+ends. It never drives: what to do next is up to you. At most ${LIMITS.guardMaxS} s.
+  robot guard 600             any sensor, for up to 10 minutes
+  robot guard 600 tof light   only these two
+What counts as a change:
+  tof      something nearer than before, up to about 2.5 m away; works in the dark
+  camera   a part of the picture gets brighter or darker; needs light
+  light    it gets 30% brighter or darker within about a second
+The answers:
+  a change   "result":"ok" with "snapshot": its number (robot camera, tof, light read it);
+             printout says which sensor saw what
+  no change  "result":"ok" without a snapshot: the time is over
+  ended      "result":"stopped": another queued command came (steer, snap, another guard...),
+             also from the web page; that command then runs. Reads (status, camera...) don't end it.
+A sensor that isn't working sees nothing, so it can't end a guard; robot log says at the
+robot's start if one isn't.
+It answers only when it ends: run it in the background to be woken by it.`,
   stop: "robot stop\n\nStops the robot at once: motors off, mode idle. It skips the queue, and everything waiting is\n" +
         "dropped. The move it interrupted answers \"stopped\".",
   clear_map: "robot clear_map\n\nClears the map. The path on the map starts again from here.",
@@ -99,6 +119,8 @@ Each command and its words as separate arguments: robot picob report.
 Queued, one at a time, in order:
   robot steer <moves>              Moves the robot (robot steer --help).
   robot snap                       Takes a snapshot.
+  robot guard <s> [sensors]        Stands still until something changes, then takes a snapshot
+                                   (robot guard --help).
   robot clear_map                  Clears the map.
   robot mode idle|manual           Sets the mode.
   robot get                        The robot's settings (pre_ms, post_ms).

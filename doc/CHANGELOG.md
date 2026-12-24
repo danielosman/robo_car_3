@@ -5,6 +5,27 @@ dropped, and how things were fixed. Only history: how things are now is in
 [ARCHITECTURE.md](ARCHITECTURE.md), what is left in [TODO.md](TODO.md). Links in
 older entries point to the plans of their day, now in [archive/](archive/).
 
+## 24 Dec 2026: guard: the robot waits for a change and takes a snapshot
+
+- **Why:** guarding the presents under the Christmas tree. The robot wakes the agent; the
+  agent looks at the snapshot and decides what to do.
+- **Built:** `robot guard <s> [tof] [camera] [light]` (`guard.c`; `watch_sees()`; the
+  light's change, new; the queue gives way to the next command; the CLI waits longer than
+  5 minutes). The wire stays at version 8: the answer is a snap's.
+- **Decided (Daniel):** guard only waits and takes a snapshot, the reaction is the
+  agent's; the camera's and ToF's rules for movement stay as they are; no new field that
+  names the sensor, the printout says it.
+- **Review** (fresh reviewer). Fixed: a snapshot cut by WiFi kept a guard silent until its
+  time was over (now "failed" 10 s after the robot's answer); a restarted server reused
+  command numbers, so an old guard's answer could pass for a new command's (now each
+  start begins at a random number); the queue giving up a lost guard wasn't tested.
+- **Not run on the robot yet.** The decisions, the robot test and the Christmas run:
+  [GUARD.md](GUARD.md).
+- **The README split up** (Daniel: it held things that don't belong there), text unchanged:
+  the robot tests to [ROBOT_TESTS.md](ROBOT_TESTS.md), the measured numbers to
+  [MEASUREMENTS.md](MEASUREMENTS.md), the PCB bring-up to [BRINGUP.md](BRINGUP.md), the data
+  sheets to [REFERENCES.md](REFERENCES.md).
+
 ## 13 Dec 2026: objects, steps 3a and 4a: the model's answers stored; same object or not
 
 - **Built:**

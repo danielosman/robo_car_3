@@ -5,7 +5,8 @@
 //    frames, imu batches, statuses, corrections, snapshots, in the order they came, at their pace or
 //    faster), so the page shows that drive as it was;
 //  - takes command messages and answers each when it has ended, as a move with its
-//    start and end (no frames, no imu batches), sends its status 4 times a second and
+//    start and end (no frames, no imu batches; a guard, which isn't a move, sees nothing
+//    unless a test calls change()), sends its status 4 times a second and
 //    its console lines, takes the PC's correction as the robot does (its pose moved,
 //    "corrected" before the answer), and for `snap` the boot's next stored
 //    snapshot's content, one after another, numbered on from the last one sent and its
@@ -84,6 +85,7 @@ export class FakeRobot {
   private timers: NodeJS.Timeout[] = [];
   // The running action: what it still has to do, step by step; its command's and move's numbers.
   private action: { name: string; kind: string; n: number; move: number; steps: (() => boolean)[]; start: { x: number; y: number; yaw: number }; goal?: number } | null = null;
+  private guard: { n: number; timer: NodeJS.Timeout } | null = null; // the running guard
   readonly closed: Promise<void>;
   readonly replayed: Promise<void>; // the replay has all been sent
   private replayDone: () => void = () => {};
@@ -112,6 +114,7 @@ export class FakeRobot {
   stop(): void {
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
+    if (this.guard) clearTimeout(this.guard.timer);
     this.socket.destroy();
   }
 
@@ -221,7 +224,26 @@ export class FakeRobot {
     if (n !== null) this.answer(n, "ok", { has: HAS.SNAPSHOT, snapshot: sequence }, s.pose ? corrected(this.correction, s.pose) : this.pose);
   }
 
+  // Ends the running guard: another command came, or its time is over.
+  private endGuard(end: "stopped" | "ok"): void {
+    if (!this.guard) return;
+    clearTimeout(this.guard.timer);
+    this.answer(this.guard.n, end);
+    this.guard = null;
+  }
+
+  // Something changes in front of the robot (tests): a running guard takes its snapshot.
+  change(): void {
+    if (!this.guard) return;
+    const { n, timer } = this.guard;
+    clearTimeout(timer);
+    this.guard = null;
+    this.say("Movement (camera): 9 blocks, +12 deg (+ = left), +3 deg up\n");
+    this.sendSnapshot(n);
+  }
+
   private command(n: number, text: string): void {
+    if (/^(drive|rotate|watch|goto|guard|stop$|mode idle)/.test(text)) this.endGuard("stopped");
     const num = (re: RegExp) => re.exec(text)?.slice(1).map(Number) ?? null;
     let v: number[] | null;
     if ((v = num(/^drive (-?\d+)$/))) this.begin("Drive", "drive", n, v[0] / 100, [this.drive(v[0] / 100)]);
@@ -237,6 +259,9 @@ export class FakeRobot {
       const dx = v[0] / 100 - this.pose.x, dy = v[1] / 100 - this.pose.y, d = Math.hypot(dx, dy), bearing = Math.atan2(dy, dx);
       const towards = Math.atan2(Math.sin(bearing - this.pose.yaw), Math.cos(bearing - this.pose.yaw));
       this.begin("Go to", "goto", n, d, [this.turn(towards), this.drive(d)], d);
+    } else if ((v = num(/^guard (\d+)(?: tof| camera| light)*$/))) {
+      if (v[0] === 0) this.answer(n, "ok");
+      else this.guard = { n, timer: setTimeout(() => this.endGuard("ok"), v[0] * 1000) };
     } else if (text === "snap") this.sendSnapshot(n);
     else if (text === "map") {
       const cells = Buffer.alloc(MAP_PART_CELLS);

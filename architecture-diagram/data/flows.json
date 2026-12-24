@@ -645,7 +645,7 @@
         "what": "the command as it was asked (\"steer d50\") joins the outcome",
         "dto": "api.answers.Answer",
         "path": "pc/robot/src/api/queue.ts",
-        "code": "const answer: Answer = { command: commandText(job.command), ...(await this.runner.run(job.command)) };"
+        "code": "const answer: Answer = { command: commandText(job.command), ...(await Promise.race([ran, givenUp])) };"
       },
       {
         "at": "api.queue.CommandQueue.submit",

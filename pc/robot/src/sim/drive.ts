@@ -16,7 +16,7 @@ export interface Drift {
   slipM: number;       // turning in place slides the body: a random step with this spread (m) per radian turned
 }
 export const NO_DRIFT: Drift = { turnScale: 1, driveScale: 1, yawPerM: 0, yawPerRad: 0, slipM: 0 };
-// As measured on the robot (README, "Measured on the robot"; the stored drives: a 30°
+// As measured on the robot (doc/MEASUREMENTS.md; the stored drives: a 30°
 // turn is about 31°; the body slides about 1.5 cm in a full turn).
 export const MEASURED_DRIFT: Drift = { turnScale: 1.03, driveScale: 1.0015, yawPerM: 0.01, yawPerRad: 0.005, slipM: 0.0025 };
 

@@ -13,7 +13,10 @@ so the count shows what to build first.
 
 ## Next
 
-As of 13 Dec 2026:
+As of 24 Dec 2026:
+
+- **Guard** ([GUARD.md](GUARD.md)): built 24 Dec; first flash PicoA, the robot test, then the
+  Christmas run.
 
 1. **Camera objects placed once on the map: the fixes from Daniel's look, M5-M8**
    ([OBJECT_PLACING_PLAN.md](OBJECT_PLACING_PLAN.md)): one rectangle per real object (a
@@ -21,7 +24,7 @@ As of 13 Dec 2026:
    rectangles over free floor), then "After the MVP".
    Using the rectangles as obstacles comes after. The 6° bend of 12 Dec is left as it is
    (WATCH_LIST.md).
-2. **The README's other robot tests not run yet** ("Robot tests after the data-flow
+2. **The other robot tests not run yet** ([ROBOT_TESTS.md](ROBOT_TESTS.md): "Robot tests after the data-flow
    rework", and the older ones: "Snapshots and the viewer", "Go to a point", "The map
    follows the robot", "Thin legs on the map" steps 1-2 and 4, "A slow link" steps 2-3,
    "Camera features"): no other flash needed; Daniel says whether they go in the same
@@ -58,18 +61,18 @@ through `detect_save` was better, not local)
 ([CHANGELOG](CHANGELOG.md)).
 
 **Built 18 Oct, not run yet:** `robot detect_save <n> --by=<name> '<json>'`, boxes from
-an outside agent that looked at `robot camera n` (README's "Objects from the camera",
+an outside agent that looked at `robot camera n` ([ROBOT_TESTS.md](ROBOT_TESTS.md), "Objects from the camera",
 step 6). Then: an agent goes through every picture of a run and saves its boxes.
 
 **Built 17 Oct, waiting for Daniel's look:** objects from the camera, first step
 ([OBJECTS_PLAN.md](OBJECTS_PLAN.md)): `robot detect` / `robot objects` and the
-overlays; the README's "Objects from the camera" test. Camera calibrated (f 180 px,
+overlays; the "Objects from the camera" test. Camera calibrated (f 180 px,
 tilt −1.8°, before the PCB was lifted; now tilt −2.0°, f 188, fitted 12 Dec). Next: the plan's "Next phase" (bottom edge from the pixels, ToF
 distance and "ToF verified", the tilt calibrating itself).
 
 **Built 14 Oct, waiting for its robot test:** the command API and the `robot` CLI
 ([CLI_API_PLAN.md](CLI_API_PLAN.md)). Flash both Picos (the link version went up),
-then the README's "Steering through the API" test. Left of the plan (CLI_API_PLAN.md, "To do"):
+then the "Steering through the API" test ([ROBOT_TESTS.md](ROBOT_TESTS.md)). Left of the plan (CLI_API_PLAN.md, "To do"):
    - The map as text is hard to read: ideas to discuss. The map PNG: the whole map
      with every row and column labelled in cm.
    - The camera features' direction in degrees (`robot features` gives pixels): the
@@ -428,7 +431,13 @@ speed, so that a blip causes only a small twitch. (Not answered.)
   (from the neighbouring zone's reading) can't clear occupied cells. Also open:
   what is at (36, 304) cm, behind the wall's end, that only that scan saw.
 
+**The API's answers**
+- The printout in the answers is messy: clean values, how to read them only in the help
+  ([CLI_API_PLAN.md](CLI_API_PLAN.md), "To do, to be discussed"; Daniel, 24 Dec).
+
 **Movement and watching**
+- `guard`: the light's 30 % is a guess, and how often guard wakes for nothing isn't
+  known; both from the robot test ([GUARD.md](GUARD.md)).
 - The watch test's 25°/s walker overshoots 1-4° depending on the seed and on where
   the moves before it ended to the mm (13 Oct: 3.6° after the map change moved a
   stop by 2 mm; the limit is now 4°): look at why it overshoots at all.
@@ -465,7 +474,7 @@ speed, so that a blip causes only a small twitch. (Not answered.)
 - RAM free is ~87 KB (after step 6): watch it with V3's stacks and ring.
 - `p` right after a power-up, to confirm the link's "lost" messages come from the
   start-up.
-- M1 tests not yet done: the encoder distance backwards and the carpet (README
+- M1 tests not yet done: the encoder distance backwards and the carpet (ROBOT_TESTS.md
   "Robot tests", M1).
 - Should `m` (the map as text) go once the PC builds the map (step 5)? The robot
   keeps its map either way (it drives by it).

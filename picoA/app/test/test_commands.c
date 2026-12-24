@@ -8,7 +8,9 @@
 // gets (pose, mode, the running move; no peaks since step 4c); correct: the pose
 // corrected, "corrected" sent before the answer, refused during a move or out of range;
 // a go to's range counts from where the robot is, not from where it was switched on;
-// "corrected" again on a new connection. The test plays link_pc.h,
+// "corrected" again on a new connection; guard (the real guard.c): a change printed and
+// answered as a snapshot, only for the sensors named; the time over; ended by a move, stop,
+// mode idle, guard 0 or another guard, answered before what ended it; wrong ones refused. The test plays link_pc.h,
 // body, behaviour, move, the map and snapshot. Run from the
 // repo root:
 //   cc -std=c11 -Wall -Wextra -IpicoA/app/test/stubs -Icommon/test/fakes -Icommon -Ibuild/host -o build/test_commands picoA/app/test/test_commands.c -lm && build/test_commands
@@ -20,6 +22,7 @@
 #include "../tof_format.c"
 #include "../wire.c"
 #include "../mode.c"
+#include "../guard.c"
 #include "../commands.c"
 #include "../../../common/setting.c"
 
@@ -55,6 +58,8 @@ bool link_pc_received(wire_command_t *c) {
     return true;
 }
 static void pc_sends(uint32_t n, const char *text) {
+    if (inbox_at == inbox_n) inbox_at = inbox_n = 0; // all taken: from the start again
+    assert(inbox_n < 32);
     inbox[inbox_n] = (wire_command_t){.n = n};
     snprintf(inbox[inbox_n].text, sizeof inbox[inbox_n].text, "%s", text);
     inbox_n++;
@@ -129,6 +134,12 @@ const setting_t *move_settings(int *n) { *n = 2; return still_settings; }
 int move_pre_ms(void) { return (int)pre; }
 int move_post_ms(void) { return (int)post; }
 
+// --- watch: what the sensors see ---
+static bool sees[WATCH_SENSORS];
+static int printed[WATCH_SENSORS];
+bool watch_sees(watch_sensor_t s) { return sees[s]; }
+void watch_print(watch_sensor_t s) { printed[s]++; }
+
 // --- the rest ---
 char __end__, __HeapLimit; // the linker's, for "RAM free"
 static int clears;
@@ -149,7 +160,7 @@ static bool snapshot_is_busy;
 bool snapshot_busy(void) { return snapshot_is_busy; }
 
 static void loop(int ms) {
-    for (int i = 0; i < ms; i++) { fake_now_us += 1000; commands_update(); }
+    for (int i = 0; i < ms; i++) { fake_now_us += 1000; guard_update(); commands_update(); }
 }
 
 int main(void) {
@@ -339,6 +350,67 @@ int main(void) {
     assert(wire_decode_corrected(&again, &k) && k.x_m == 0.12f && k.y_m == -0.045f);
     out_n = 0;
     printf("ok: \"corrected\" sent again on a new connection\n");
+
+    // guard: a change ends it: printed, then a snapshot, whose answer is the guard's.
+    out_n = 0;
+    snapshot_asked = 0;
+    int stops_before = stops;
+    pc_sends(40, "guard 600");
+    loop(5000);
+    assert(stops == stops_before + 1); // a running move ends
+    assert(out_n == 0 && snapshot_asked == 0);
+    sees[WATCH_CAMERA] = true;
+    loop(1);
+    assert(snapshot_asked == 40 && printed[WATCH_CAMERA] == 1 && !printed[WATCH_TOF] && out_n == 0);
+    snapshot_gone = (snapshot_sent_t){.command = 40, .sequence = 42};
+    snapshot_has_gone = true;
+    loop(100);
+    assert(out_n == 1 && answer_sent(0).n == 40 && answer_sent(0).end == WIRE_END_OK && answer_sent(0).has == WIRE_HAS_SNAPSHOT &&
+           answer_sent(0).snapshot == 42 && printed[WATCH_CAMERA] == 1); // once: it has ended
+    // Only the sensors named count (the camera still sees something); the time over: ok, no snapshot.
+    out_n = 0;
+    snapshot_asked = 0;
+    pc_sends(41, "guard 3 tof light");
+    loop(2990);
+    assert(out_n == 0 && snapshot_asked == 0);
+    loop(20);
+    assert(out_n == 1 && answer_sent(0).n == 41 && answer_sent(0).end == WIRE_END_OK && answer_sent(0).has == 0 && snapshot_asked == 0);
+    pc_sends(42, "guard 3 light");
+    loop(10);
+    sees[WATCH_LIGHT] = true;
+    loop(1);
+    assert(snapshot_asked == 42 && printed[WATCH_LIGHT] == 1);
+    memset(sees, 0, sizeof sees);
+    // Ended by another command: "stopped", answered before that command.
+    const char *const enders[] = {"guard 0", "stop", "mode idle", "drive 50", "goto 50 0", "guard 5"};
+    for (int i = 0; i < 6; i++) {
+        out_n = 0;
+        pc_sends(50, "guard 600");
+        loop(10);
+        pc_sends(51, enders[i]);
+        loop(1);
+        assert(out_n >= 1 && answer_sent(0).n == 50 && answer_sent(0).end == WIRE_END_STOPPED);
+        assert(out_n == (i < 3 ? 2 : 1) && (i >= 3 || (answer_sent(1).n == 51 && answer_sent(1).end == WIRE_END_OK)));
+    }
+    loop(6000); // the last one's own time is over
+    assert(out_n == 2 && answer_sent(1).n == 51 && answer_sent(1).end == WIRE_END_OK);
+    // None runs: guard 0 is ok. Wrong ones are refused and leave a running guard alone.
+    out_n = 0;
+    pc_sends(52, "guard 0");
+    pc_sends(53, "guard 600");
+    pc_sends(54, "guard 3601");
+    pc_sends(55, "guard -1");
+    pc_sends(56, "guard 60 smell");
+    pc_sends(57, "guard 60tof");
+    pc_sends(58, "status");
+    loop(1);
+    assert(out_n == 6 && answer_sent(0).n == 52 && answer_sent(0).end == WIRE_END_OK && answer_sent(1).end == WIRE_END_OUT_OF_RANGE &&
+           answer_sent(2).end == WIRE_END_OUT_OF_RANGE && answer_sent(3).end == WIRE_END_REFUSED &&
+           answer_sent(4).end == WIRE_END_REFUSED && answer_sent(5).n == 58);
+    pc_sends(59, "guard 0");
+    loop(1);
+    assert(out_n == 8 && answer_sent(6).n == 53 && answer_sent(6).end == WIRE_END_STOPPED && answer_sent(7).n == 59);
+    printf("ok: guard: a change answered with its snapshot; only the sensors named; time over; ended by the next command; refused\n");
 
     // A line typed on USB still works, its number after '#'.
     out_n = 0;

@@ -18,7 +18,7 @@ they carry is the same; `robot.ts` is now `link.ts`.
   PicoB `build/picoB/picoB_app.uf2` (jolt and tilt peaks). The link version went
   up to 5: a Pico with old firmware keeps the motors off. Then restart the server
   (`npm start` in `pc/robot/`).
-- **Next:** the README test "Steering through the API" (`./robot` in `pc/robot/`).
+- **Next:** the robot test "Steering through the API" ([ROBOT_TESTS.md](ROBOT_TESTS.md); `./robot` in `pc/robot/`).
   Its step 8 gives the first jolt numbers for the bump stop.
 - **Open, to discuss:** the text map's readability and the whole-map PNG with cm
   labels ("To do, to be discussed" below).
@@ -67,6 +67,7 @@ power-up, y to its left.
 |---|---|
 | `steer <moves>` | the moves, one after the other: `d<cm>` drive (negative: backwards), `r<deg>` rotate (+ left), `g<x>,<y>` goto a point on the map (at most 3 m), `w<s>` watch. Spaces optional; long names work too (`drive 50`). |
 | `snap` | takes a snapshot: camera picture, ToF frame, light, map, pose |
+| `guard <s> [tof] [camera] [light]` | stands still, motors off, until one of these sensors sees a change (none named: any), then takes a snapshot; at most 1 h. Another queued command ends it and then runs |
 | `clear_map` | clears the map |
 | `get`, `set <name> <value>` | PicoA's settings: `pre_ms`, `post_ms`, how long each move stands still before / after (0-2000 ms, 200 at power-up); checked by the robot (doc/COMMUNICATION_PLAN.md) |
 | `picob <text>` | one of PicoB's commands (`report`, `get`, `set <name> <value>`), passed on; PicoB's lines are the printout |
@@ -135,6 +136,10 @@ fields:
   connected", and the queue is emptied.
 - **No answer in time:** each command may take its expected time twice over plus
   10 s (from the firmware's speeds); then `failed`, "no answer". No retries.
+- **A guard** answers when it ends: `snapshot` (its number) if something changed, and
+  `printout` (which sensor saw what); no `snapshot` if the time is over; `stopped` if
+  another command came (that one isn't dropped). It has its own time plus 20 s to
+  answer. The CLI waits as long as it takes (`node:http`: `fetch` gives up after 5 min).
 - A snap is answered once its snapshot is stored, so it can be read at once.
 - The queue lives in the server's memory: restarting the server empties it.
 
@@ -242,6 +247,10 @@ through the queue.
 
 ## To do, to be discussed
 
+- **The printout is messy** (Daniel, 24 Dec): the robot's lines carry instructions for
+  reading them in every answer ("(+ = left)"). How to read a value belongs in the help,
+  once; an answer should hold only the values, better as JSON fields than as text. For
+  `guard`, `report`, `get`, `set` and `picob`.
 - **The map as text is hard to read** (Daniel, 14 Oct). Ideas:
   - A smaller window around the robot (2 × 2 m), turned so the robot faces up:
     what is ahead is at the top.

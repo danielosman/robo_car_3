@@ -26,7 +26,7 @@ function header(file: string, names: readonly string[]): Record<string, number> 
 }
 
 const c = header("app/commands.h", ["COMMAND_DRIVE_MAX_CM", "COMMAND_ROTATE_MAX_DEG", "COMMAND_GOTO_MAX_CM", "COMMAND_POINT_MAX_CM",
-                                "COMMAND_WATCH_MIN_S", "COMMAND_WATCH_MAX_S"]);
+                                "COMMAND_WATCH_MIN_S", "COMMAND_WATCH_MAX_S", "COMMAND_GUARD_MAX_S"]);
 const r = header("app/room.h", ["EDGE_M", "HALF_WIDTH_M"]);
 const b = header("app/behaviour.h", ["GOTO_THERE_M"]);
 const m = header("app/motion.h", ["MOTION_SPEED_MPS", "MOTION_TURN_RADPS"]);
@@ -37,7 +37,7 @@ const cam = header("drivers/camera.h", ["CAMERA_WIDTH", "CAMERA_HEIGHT"]);
 // numbers stay plain).
 export const LIMITS = {
   driveCm: c.COMMAND_DRIVE_MAX_CM, rotateDeg: c.COMMAND_ROTATE_MAX_DEG, gotoCm: c.COMMAND_GOTO_MAX_CM, pointCm: c.COMMAND_POINT_MAX_CM,
-  watchMinS: c.COMMAND_WATCH_MIN_S, watchMaxS: c.COMMAND_WATCH_MAX_S,
+  watchMinS: c.COMMAND_WATCH_MIN_S, watchMaxS: c.COMMAND_WATCH_MAX_S, guardMaxS: c.COMMAND_GUARD_MAX_S,
 } as const;
 
 // The robot's front and back edges are edgeM from its centre, its sides halfWidthM; a goto

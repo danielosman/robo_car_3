@@ -24,7 +24,8 @@ class FakeRunner implements Runner {
     this.started.push(c.name);
     return new Promise(resolve => this.pending.push(resolve));
   }
-  finish(o: Outcome = { result: "ok" }): void { this.pending.shift()!(o); }
+  // The oldest one still running, or the at-th.
+  finish(o: Outcome = { result: "ok" }, at = 0): void { this.pending.splice(at, 1)[0](o); }
 }
 const tick = () => new Promise(r => setImmediate(r));
 
@@ -75,6 +76,53 @@ test("stop skips the queue and empties it", async () => {
   assert.deepEqual(answers.slice(3).sort(), ["steer d100 stopped", "stop ok"]);
 });
 
+test("a guard gives way: a new command ends it and runs; one the robot lost is given up", async () => {
+  const runner = new FakeRunner(), answers: string[] = [];
+  const q = new CommandQueue(runner, () => {}, 20);
+  const say = (a: Answer) => { answers.push(short(a)); };
+  const ran = () => runner.started.splice(0);
+  // Another command: the guard is ended once, and what came isn't dropped.
+  void q.submit(action("guard", "600"), "cli", say);
+  await tick();
+  assert.deepEqual(ran(), ["guard"]);
+  const moves = q.submit(steer("d50"), "page", say);
+  void q.submit(action("get"), "page", say);
+  assert.deepEqual(ran(), ["guard"]); // guard 0
+  runner.finish({ result: "stopped" }); runner.finish(); // the guard, guard 0
+  await tick();
+  assert.deepEqual(ran(), ["drive"]);
+  runner.finish(); await tick(); runner.finish(); await moves; await tick(); runner.finish(); await tick();
+  assert.deepEqual(answers.splice(0), ["guard 600 stopped", "steer d50 ok", "snap ok", "get ok"]);
+  ran();
+  // Stop ends it too, itself; a command already waiting behind a guard ends it at its start.
+  void q.submit(action("guard", "600"), "cli", say);
+  await tick();
+  const stopped = q.stop("cli", say);
+  assert.deepEqual(ran(), ["guard", "stop"]);
+  runner.finish({ result: "stopped" }); runner.finish();
+  await stopped; await tick();
+  assert.deepEqual(answers.splice(0).sort(), ["guard 600 stopped", "stop ok"]);
+  void q.submit([...action("guard", "5"), ...action("get")], "cli", say);
+  await tick();
+  assert.deepEqual(ran(), ["guard", "guard"]);
+  runner.finish({ result: "ok", snapshot: 7 }); runner.finish(); await tick(); // it woke just then
+  runner.finish(); await tick();
+  assert.deepEqual(answers.splice(0), ["guard 5 ok", "get ok"]);
+  // The robot restarted: told at once. A guard that doesn't answer its end: given up.
+  void q.submit(action("guard", "600"), "cli", say);
+  await tick();
+  q.robotRestarted();
+  await tick();
+  assert.deepEqual(answers.splice(0), ["guard 600 failed (the robot restarted)"]);
+  runner.finish();
+  const lost = q.submit(action("guard", "600"), "cli", say);
+  await tick();
+  const after = q.submit(action("snap"), "cli", say);
+  runner.finish({ result: "ok" }, 1); // guard 0 is answered, the guard itself never
+  await Promise.all([lost, after]);
+  assert.deepEqual(answers.splice(0), ["guard 600 failed (no answer)", "snap dropped (guard 600 ended: failed)"]);
+});
+
 // The robot as the runner sees it: the lines sent; answers sent back by hand.
 class FakeRobot extends EventEmitter {
   connected = true;
@@ -107,6 +155,17 @@ test("the runner: numbered lines, answers by number, not connected, no answer, a
   assert.equal(stored.newest(), 41);
   robot.connected = false;
   assert.deepEqual(await runner.run(drive), { result: "failed", why: "robot not connected" });
+});
+
+test("a snapshot cut on its way: said 10 s after the answer, not at a long guard's end; numbers start where told", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const robot = new FakeRobot(), runner = new CommandRunner(robot, new StoredSnapshots(), undefined, 5000);
+  const guarding = runner.run(action("guard", "3600")[0]);
+  assert.deepEqual(robot.lines, ["guard 3600 #5000"]);
+  robot.done({ end: "ok", snapshot: 41 });
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+  t.mock.timers.tick(10_000);
+  assert.deepEqual(await guarding, { result: "failed", why: "no answer (the snapshot wasn't stored)" });
 });
 
 test("answers: safety stops, refused with the reason, an action without a pose", async () => {

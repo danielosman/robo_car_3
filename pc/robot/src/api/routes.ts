@@ -2,7 +2,7 @@
 //   POST /api/robot/<command>        the body: its arguments ("d50 r30", "on", "42"); flags as query
 //                                    parameters (?png, ?nowait, ?from=page)
 //   GET  /api/robot/help[/<command>] the help, as text
-// steer, snap, stop, clear_map, mode and config pre_ms|post_ms go into the queue (stop skips it):
+// steer, snap, guard, stop, clear_map, mode and config pre_ms|post_ms go into the queue (stop skips it):
 // one JSON line per command streams back as each ends; ?nowait answers only what was
 // queued. check, the reads (reads.ts), and detect, detect_save and objects (objects/api.ts) answer one JSON object at once;
 // objects_ask streams one JSON line per question, then its sum;
@@ -88,7 +88,7 @@ export function createApi(ctx: ApiContext): Hono {
   }
 
   // Into the queue (stop past it); each answer streams back as its command ends. The
-  // answer of a command that prints (PRINTS: report, get, set, picob) carries the
+  // answer of a command that prints (PRINTS: guard, report, get, set, picob) carries the
   // robot's lines that came while it ran (its printout), also when it was refused (the
   // lines say why).
   function queued(commands: Command[], sender: Sender, nowait: boolean): Response {
