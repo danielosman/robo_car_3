@@ -133,6 +133,19 @@ wait for him.
 7. **Lamp on:** the same from dark to light.
 8. 6 and 7 three times each. Note every pair of lux values and any wake that came late or not
    at all.
+9. **A shadow: does somebody walking between the robot and the window wake it?** By day, the
+   window the main light, the lamp off, the robot close to the window. Two parts, because a
+   guard that doesn't wake gives no lux values:
+   - **How much darker (no guard):** `./robot snap; ./robot light` with nobody there, then with
+     Daniel standing between the robot and the window. Note both lux values and the
+     difference in %.
+   - **Does it wake:** `./robot guard 60 light` with the 5 snapshots after it ("How to use it"),
+     wait ~10 s, then Daniel walks through once, slowly. Again, quickly. A wake: the printout
+     gives the lux before and after (`Light changed: <new> lux, was <old> lux`), and `robot
+     light <n>` of the 5 snapshots how it went on. No wake: note that, with the difference
+     from the first part.
+   - To compare: standing ~0.9 m in front of the robot, not in its light, Daniel changed it by
+     only 3-6 % (24 Dec).
 
 Only `light` in these guards: the camera sees the lamp too and would wake first.
 
@@ -156,7 +169,7 @@ for (const [n, bytes, raw] of rows) {
 }'
 ```
 
-**3. After the light test:** set the light's 30 % from what was seen; the results to
+**3. After the light test:** set the light's 30 % from what was seen (the lamp, the shadow); the results to
 [CHANGELOG.md](CHANGELOG.md); commit when Daniel asks.
 
 **4. Still to try with guard:**
