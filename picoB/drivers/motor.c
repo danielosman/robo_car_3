@@ -70,3 +70,10 @@ void motor_set(float left_power, float right_power) {
     side_set(&left, left_power);
     side_set(&right, right_power);
 }
+
+void motor_set_wheel(bool is_left, bool front, float power) {
+    const side_t *s = is_left ? &left : &right;
+    side_set(is_left ? &right : &left, 0);
+    side_set(s, power);
+    pwm_set_gpio_level(front ? s->pwm_rear : s->pwm_front, 0); // side_set() gave both the power
+}

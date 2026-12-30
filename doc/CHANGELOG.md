@@ -5,6 +5,17 @@ dropped, and how things were fixed. Only history: how things are now is in
 [ARCHITECTURE.md](ARCHITECTURE.md), what is left in [TODO.md](TODO.md). Links in
 older entries point to the plans of their day, now in [archive/](archive/).
 
+## 30 Dec 2026: the right wheels' fault of 24 Dec looked into; not found yet
+
+- **24 Dec, 19:22-19:30:** five moves stopped, "right wheels not following". **30 Dec:** 14
+  moves, all ok, nothing changed on the robot's firmware.
+- **Found:** in the failed drives the right side pushed ahead of the left; it fits one right
+  wheel not counting (motor, encoder or wiring). Which one isn't known.
+- **Dropped:** "weak power, because the turns faded": good 15° turns fade the same way.
+- **Built:** `picoB_bringup` runs one wheel alone up to full power (keys 1-4, `r` reverses).
+  Not run on the robot yet.
+- The data, what to test next and ideas for the firmware: [MOTOR_FAULT.md](MOTOR_FAULT.md).
+
 ## 24 Dec 2026: the light test: guard wakes on the light too
 
 - **The run** (boot `189d6ae8`, the 13:36 build, which says 13:32:50: `main.c` wasn't

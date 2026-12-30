@@ -66,7 +66,8 @@ The MLX90640 is not implemented yet.
   counts/rev); ~55 RPM at full tilt.
 - **Serial (USB):** nothing is printed and the driver stays in standby until a
   serial monitor is open; closing it stops the motor. Send `g` to enable, `s` to
-  stop, `z` to zero revolutions. 10 Hz lines (units in the header): tilt X/Y (deg),
+  stop, `z` to zero revolutions. `1` `2` `3` `4` run LF, LR, RF, RR alone (up to full power in 3 s,
+  held for 5 s even if the wheel stands still), `r` reverses the next ones. 10 Hz lines (units in the header): tilt X/Y (deg),
   acceleration ax/ay/az (g), gyro gx/gy/gz (deg/s), left/right power, then revolutions/rpm per
   wheel: LF, LR, RF, RR (left/right, front/rear; + = forward), RUN/STOP.
 

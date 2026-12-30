@@ -157,6 +157,8 @@ Starting the server and steering: "Robot firmware" above. The bring-up viewer:
 - **[doc/GUARD.md](doc/GUARD.md)**: `robot guard`: the decisions, how to use it, and what is left (the
   Christmas run).
 - **[doc/MEASUREMENTS.md](doc/MEASUREMENTS.md)**: what was measured on the robot; memory and stack.
+- **[doc/MOTOR_FAULT.md](doc/MOTOR_FAULT.md)**: the right wheels' fault of 24 Dec: the data, the possible
+  causes, what to test next (open).
 - **[doc/BRINGUP.md](doc/BRINGUP.md)**: testing the PCB: the bring-up firmware and viewer, the
   motors' and encoders' wiring.
 - **[doc/REFERENCES.md](doc/REFERENCES.md)**: the data sheets and example projects used.
